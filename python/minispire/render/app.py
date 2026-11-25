@@ -93,14 +93,21 @@ class MinispireApp(App):
         deck=None,
         ascii_only: bool = False,
         log: bool = True,
+        env: MinispireEnv | None = None,
     ) -> None:
         super().__init__()
-        kwargs = {}
-        if pool is not None:
-            kwargs["pool"] = pool
-        if deck is not None:
-            kwargs["deck"] = deck
-        self.env = MinispireEnv(**kwargs)
+        # `env`: a fight already set up, which the app plays as it stands
+        # instead of resetting, as make_two_enemy_env returns one. For tests
+        # that need a particular shape of fight; pool and deck do not apply.
+        self._prepared = env is not None
+        if env is None:
+            kwargs = {}
+            if pool is not None:
+                kwargs["pool"] = pool
+            if deck is not None:
+                kwargs["deck"] = deck
+            env = MinispireEnv(**kwargs)
+        self.env = env
         self._seed = seed
         self.ascii_only = ascii_only
 
@@ -134,7 +141,10 @@ class MinispireApp(App):
         yield Static(id="footer")
 
     def on_mount(self) -> None:
-        self.obs, _ = self.env.reset(seed=self._seed)
+        if self._prepared:
+            self.obs = self.env._last_obs
+        else:
+            self.obs, _ = self.env.reset(seed=self._seed)
         if self._want_log:
             self._log, self.log_path = playlog.open_log(self._seed)
         playlog.log_state(self._log, self.env, self.obs)

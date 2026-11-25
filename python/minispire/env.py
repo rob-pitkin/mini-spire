@@ -215,8 +215,26 @@ def make_single_enemy_env(seed: int = 0) -> tuple[MinispireEnv, np.ndarray]:
     """
     from minispire._core import single_enemy_fixture_env
 
+    return _wrap_fixture(single_enemy_fixture_env(seed))
+
+
+def make_two_enemy_env(seed: int = 0) -> tuple[MinispireEnv, np.ndarray]:
+    """The single Jaw Worm fight with a second Jaw Worm: two living enemies.
+
+    For tests that need a multi-enemy fight. Built, not found by searching
+    seeds: which encounter a seed samples differs between standard libraries
+    (ROB-100). Already in the fixture state — do NOT call reset(). The opening
+    hand comes from the starter deck, which has only four Defends, so every
+    hand holds a card that targets an enemy. Returns (env, obs).
+    """
+    from minispire._core import two_enemy_fixture_env
+
+    return _wrap_fixture(two_enemy_fixture_env(seed))
+
+
+def _wrap_fixture(core_env) -> tuple[MinispireEnv, np.ndarray]:
     env = MinispireEnv()
-    env._env = single_enemy_fixture_env(seed)
+    env._env = core_env
     obs = np.asarray(env._env.obs())
     env._last_obs = obs
     return env, obs

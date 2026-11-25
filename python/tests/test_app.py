@@ -14,6 +14,7 @@ from __future__ import annotations
 import pytest
 
 from minispire import _core
+from minispire.env import make_two_enemy_env
 from minispire.render import screen
 from minispire.render.app import EXIT_QUIT, MinispireApp
 from minispire.render.keys import Mode
@@ -113,32 +114,31 @@ async def test_playing_a_card_changes_the_hand():
 
 @pytest.mark.asyncio
 async def test_targeting_is_two_phase_and_cancellable():
-    # Find a seed whose opening hand has a targeted card and 2+ living enemies,
-    # so the app must enter the targeting phase rather than auto-target.
-    for seed in range(60):
-        app = MinispireApp(log=False, seed=seed, pool=_core.EncounterPool.Strong)
-        async with app.run_test() as pilot:
-            if len(screen.living_enemy_slots(app.obs)) < 2:
-                continue
-            hand = app.env.state_piles().hand
-            targeted = [
-                i for i, position in enumerate(app._action_map)
-                if _core.card_targets_enemy(hand[position])
-            ]
-            if not targeted:
-                continue
+    # A targeted card and 2+ living enemies, so the app must enter the
+    # targeting phase rather than auto-target. The fight is built, not found by
+    # searching seeds: which encounter a seed draws differs between standard
+    # libraries. The starter deck has four Defends, so every opening hand holds
+    # a Strike or Bash.
+    env, _ = make_two_enemy_env()
+    app = MinispireApp(log=False, env=env)
+    async with app.run_test() as pilot:
+        assert len(screen.living_enemy_slots(app.obs)) == 2
+        hand = app.env.state_piles().hand
+        targeted = [
+            i for i, position in enumerate(app._action_map)
+            if _core.card_targets_enemy(hand[position])
+        ]
+        assert targeted, "every starter hand holds a Strike or Bash"
 
-            await pilot.press(str(targeted[0]))
-            assert app.mode is Mode.CHOOSE
-            assert app.pending_card is not None
-            # The app holds the half-made selection — keys.py never sees it.
-            assert app.option_count() == len(app._targets)
+        await pilot.press(str(targeted[0]))
+        assert app.mode is Mode.CHOOSE
+        assert app.pending_card is not None
+        # The app holds the half-made selection — keys.py never sees it.
+        assert app.option_count() == len(app._targets)
 
-            await pilot.press("escape")
-            assert app.pending_card is None, "escape must drop the pending card"
-            assert app.mode is Mode.PLAY
-            return
-    pytest.skip("no seed in range produced a targeted card with 2+ living enemies")
+        await pilot.press("escape")
+        assert app.pending_card is None, "escape must drop the pending card"
+        assert app.mode is Mode.PLAY
 
 
 @pytest.mark.asyncio

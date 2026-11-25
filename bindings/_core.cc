@@ -12,6 +12,7 @@
 #include "card.h"
 #include "combat_env.h"
 #include "combat_state.h"
+#include "enemy.h"  // make_jaw_worm, for the two-enemy fixture
 #include "status_effect.h"
 #include "turn_loop.h"
 
@@ -629,6 +630,21 @@ PYBIND11_MODULE(_core, m) {
       py::arg("seed") = 0,
       "A CombatEnv wrapping the canonical deterministic single Jaw Worm fight "
       "(fixed, not sampled). For tests/debugging that need one known enemy.");
+
+  // The same fight with a second Jaw Worm, for tests that need two living
+  // enemies. Built rather than sampled: which encounter a seed draws differs
+  // between standard libraries (ROB-100), so no test may search for one.
+  m.def(
+      "two_enemy_fixture_env",
+      [](uint32_t seed) {
+        CombatState state = start_v1_combat(seed);
+        std::mt19937 rng(seed);
+        state.enemies.push_back(make_jaw_worm(rng));
+        return CombatEnv(std::move(state));
+      },
+      py::arg("seed") = 0,
+      "A CombatEnv wrapping the single Jaw Worm fight with a second Jaw Worm "
+      "added (fixed, not sampled). For tests that need two living enemies.");
 
   // Act 1 encounter pool selector (ROB-66) — which table reset() samples from.
   py::enum_<EncounterPool>(m, "EncounterPool")
