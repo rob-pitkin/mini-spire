@@ -203,7 +203,7 @@ cap; upgrades beyond it no-op.
 
 **Pushback, per invitation:** this is the first option in the project's history
 that changes *engine mechanics* for representational convenience, which is
-exactly what non-negotiable rule 2 prohibits ("a logic simplification to make
+exactly what CLAUDE.md's parity rule prohibits ("a logic simplification to make
 implementation easier … is never acceptable"). Searing Blow's printed text is
 "can be upgraded **any number of times**" — a hard cap is a visible break on the
 card's defining line. A2 delivers the same observation and action space with no

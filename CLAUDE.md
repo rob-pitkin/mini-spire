@@ -41,27 +41,23 @@ Target venue: CoG (Conference on Games) workshop paper, or arXiv preprint.
 
 This section is the most important one. Read it before every session.
 
-### Non-negotiable rules
+### Non-negotiable rule: StS parity
 
-1. **Always prefer the dedicated tools over Bash/CLI for reading and searching
-   code.** Use Read, Edit, Write, Glob ("Find"), and Grep ("Search") — NOT
-   `cat`, `sed`, `grep`, `head`, `tail`, `echo`, or heredocs (`cat >> file`).
-   The dedicated tools are more reliable (no shell-quoting/escaping bugs),
-   reviewable (clean diffs), and harness-tracked. Bash is ONLY for things that
-   are genuinely commands: builds (`cmake`/`ctest`), tests (`uv run pytest`),
-   git, and running scripts. If a dedicated tool can do it, use the tool.
+**Stay faithful to actual Slay the Spire — full parity, no simplifications
+for implementation convenience.** This is an RL *research* environment; the
+whole point is that agents train against the real game's mechanics. A
+logic simplification "to make implementation easier" defeats the purpose and
+is never acceptable. When the real game's behavior is more complex than the
+current model (e.g. a random turn-1 move, a constrained AI distribution, a
+start-of-turn power trigger), extend the engine to match it — do not
+approximate. If parity requires an engine change, that's the correct path.
+When unsure of the exact StS behavior, ask rather than guess.
 
-2. **Stay faithful to actual Slay the Spire — full parity, no simplifications
-   for implementation convenience.** This is an RL *research* environment; the
-   whole point is that agents train against the real game's mechanics. A
-   logic simplification "to make implementation easier" defeats the purpose and
-   is never acceptable. When the real game's behavior is more complex than the
-   current model (e.g. a random turn-1 move, a constrained AI distribution, a
-   start-of-turn power trigger), extend the engine to match it — do not
-   approximate. If parity requires an engine change, that's the correct path.
-   When unsure of the exact StS behavior, ask rather than guess.
+(This was rule 2. Rule 1, dedicated tools over Bash for reading and searching
+code, was retired on 2026-11-25: Claude Code's default setup on Opus 5 no
+longer offers Grep and Glob.)
 
-### Rule 2 corollary: reimplementations are evidence, the wiki is the check
+### Parity corollary: reimplementations are evidence, the wiki is the check
 
 We source game mechanics from `sts_lightspeed` and `sts_map_oracle`. Both are
 **reimplementations** — the best executable sources available, and not ground
@@ -105,33 +101,7 @@ Where two sources disagree, that is a flag rather than an answer — resolution 
 gone both ways. Audit table and the standing policy:
 `docs/design/prior-art-sts-lightspeed.md` §7.5–7.6.
 
-### Bash discipline — rule 1, with teeth
-
-Rule 1 has been violated repeatedly in practice, always with the same shape: a
-shortcut that was faster to *write* and worse to *review*. A one-line
-prohibition wasn't enough, so the failure modes are named here. **Recognize the
-rationalization, not just the rule.**
-
-**Bash is for commands. Dedicated tools are for content.**
-
-| Task | Use | Never |
-|------|-----|-------|
-| Read a file, or a region of one | Read | `cat`, `head`, `tail`, `sed -n` |
-| Change a file | Edit / Write | `sed -i`, `python3 - <<EOF`, `cat >> f <<EOF` |
-| Locate a symbol / count occurrences | Grep, Glob (Bash `grep -n` only if the tool is unavailable) | — |
-| Build, test, git, run a script | Bash | — |
-
-**The three rationalizations that keep winning, and why each is wrong:**
-
-1. *"This edit touches four files — one script is faster."* Four Edit calls is
-   the correct cost, and they can go in a single message anyway. The script
-   saves Claude time and costs Rob the reviewable diff. This one has won most
-   often; treat "multi-file" as a reason to be *more* careful, not less.
-2. *"It's only appending a block of tests."* Heredoc appends have already
-   mangled comments in `card.h`. If content must be assembled first, Write it
-   to the scratch directory, then Write/Edit the real file.
-3. *"I only need to check whether X exists."* Legitimate — but see the next
-   rule, which is the one that actually caused damage.
+### Verification discipline
 
 **Grep can prove presence. Only reading proves absence.**
 
@@ -275,10 +245,16 @@ board disagrees with it, the spec wins.
 
 ### Session task tracking
 
-Track work in the session task list (TaskCreate / TaskUpdate / TaskList) all
-the time, not only when Rob hands over a numbered list. **The list survives
-conversation compaction.** A summary can drop a deferred follow-up; the task
-list will not. That is why it works without mirroring anything to Linear.
+Track work in `TASKS.md` at the repo root all the time, not only when Rob
+hands over a numbered list. Edit it with Edit/Write like any other file. It is
+gitignored, so updating it needs no commit. **The file survives conversation
+compaction.** A summary can drop a deferred follow-up; the file will not. That
+is why it works without mirroring anything to Linear.
+
+Claude Code's own task tools (TaskCreate / TaskUpdate / TaskList) are not
+offered on Opus 5 models without a setting, and Rob prefers the default
+configuration (2026-11-25), so the file replaced them. Its ids 1–63 are the old
+list's, so "#22" in a commit or design doc still means the same task.
 
 - **Add a task the moment work appears**, not at the end of a turn: a stale
   reference found mid-sweep, a follow-up Rob defers, a ruling still owed, a
@@ -287,11 +263,14 @@ list will not. That is why it works without mirroring anything to Linear.
 - **Put the evidence in the description.** Write deferred tasks so a context
   that remembers nothing can pick them up: measured numbers, files, the agreed
   fix, and what unblocks it ("after v2").
-- **Keep one task `in_progress` at a time, and check it off only when it is
+- **Keep one task `in progress` at a time, and check it off only when it is
   done**: tests pass, and anything that needs Rob's approval (a commit) has it.
   Partial or blocked work stays open, with what blocks it written down.
-- **Check TaskList when a task completes and after compaction.** Work in Rob's
-  order (lowest id first) unless he re-sequences.
+- **Read `TASKS.md` when a task completes, at the start of a session, and
+  after compaction.** Work in Rob's order (lowest id first) unless he
+  re-sequences. New tasks take the next id the file names, and bump it.
+- **Move a finished task to "Recently done"** with its commit hash, and drop
+  old entries from there once their commit is a few sessions back.
 - **Keep it honest.** Delete superseded tasks, and update a description when
   the scope changes, so the subject never drifts away from the work.
 

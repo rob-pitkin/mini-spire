@@ -38,6 +38,9 @@ build-*/
 .claude/
 .cache/
 
+# Claude's working task list (CLAUDE.md, "Session task tracking")
+TASKS.md
+
 # OS
 .DS_Store
 Thumbs.db
