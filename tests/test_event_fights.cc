@@ -216,7 +216,7 @@ TEST(EventFightRewards, ACardRewardAtTheNormalOdds) {
 TEST(EventFightRewards, PrayerWheelAddsNoSecondScreen) {
   RunState run = event_fight(10, {}, {RelicId::PrayerWheel});
   win(run);
-  EXPECT_EQ(run.pending_extra_card_rewards, 0);
+  EXPECT_TRUE(run.queued_card_rewards.empty());
 }
 
 // The potion roll counts the event's gold and relics, which were on the list

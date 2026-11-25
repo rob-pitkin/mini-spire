@@ -186,9 +186,9 @@ inline constexpr float kColorlessShopMarkup = 1.2f;
 // Bottle: the Bottled relics. Remove and Transform: Empty Cage and Astrolabe
 // (relic-effects.md §6.30) and the events. Upgrade, Offer (Bonfire Spirits:
 // removed, for a reward set by its rarity) and Store (Note For Yourself:
-// removed): the events (events.md §3.3).
+// removed): the events (events.md §3.3). Duplicate: Dolly's Mirror (§6.31).
 enum class DeckChoicePurpose : uint8_t {
-  Bottle, Remove, Transform, Upgrade, Offer, Store,
+  Bottle, Remove, Transform, Upgrade, Offer, Store, Duplicate,
 };
 
 // One forced choice over the master deck, and what opened it.
@@ -343,8 +343,16 @@ struct RunState {
   // §15's standing traps.
   int card_rarity_factor = 5;
 
-  // What the current reward screen is offering. Empty outside Phase::Reward.
+  // The card reward on screen. Empty except in Phase::Reward, and in
+  // Phase::Shop while Orrery's rewards are up (relic-effects.md §6.31).
   std::vector<Card> card_reward;
+
+  // Card rewards rolled with the one on screen and shown after it, in roll
+  // order: Prayer Wheel's second, Orrery's other four. StS rolls every reward
+  // on a screen when it opens and shows them all at once, so a human sees these
+  // too; the agent resolves them front first (Rob, §6.31 O3), and the run
+  // observation must show them (task #9).
+  std::vector<std::vector<Card>> queued_card_rewards;
 
   // Which kind of fight is in progress, so the reward it pays out can be rolled
   // correctly. Set by begin_combat from the encounter pool.
@@ -431,6 +439,15 @@ struct RunState {
   std::mt19937 floor_potion_rng;
   int floor_potion_rng_floor = -1;
 
+  // The current floor's card generator, StS's cardRng, on the same pattern:
+  // every card-stream draw on a floor continues it — the card rewards
+  // (Prayer Wheel's second, Orrery's five, Cauldron's hidden roll, Dream
+  // Catcher's), Cursed Key's curse, Match and Keep's board. Freshly derived
+  // generators replayed the same numbers, so Prayer Wheel's second screen
+  // mostly repeated the first (task #66). Read it through card_rng_for_floor().
+  std::mt19937 floor_card_rng;
+  int floor_card_rng_floor = -1;
+
   // Potion rewards waiting to be claimed (potion-effects.md §6.3, Rob W1).
   // Empty unless more potions were offered than the belt had room for: when
   // they all fit they are taken at once. Leaving the room, or closing
@@ -508,16 +525,29 @@ struct RunState {
   // Rolls one card's rarity and advances the pity counter (§4.2).
   CardRarity roll_card_rarity(std::mt19937& rng, RewardSource source);
 
-  // Fills `card_reward` with kCardRewardSize distinct cards for the current
-  // floor. Called on entering Phase::Reward.
+  // One card reward: kCardRewardSize distinct cards (Question Card and Busted
+  // Crown adjust the count), drawn from the floor's card stream and previewed
+  // by the Eggs. Advances the stream and the pity counter; puts nothing on the
+  // screen.
+  std::vector<Card> roll_card_reward(RewardSource source);
+
+  // Rolls one reward onto the screen, replacing what was there. Called on
+  // entering Phase::Reward.
   void generate_card_reward(RewardSource source);
 
-  // Takes the card at `index` from the reward into the master deck, then closes
-  // the screen. Out-of-range is ignored rather than fatal — the action mask is
-  // what should have prevented it.
+  // Puts a rolled reward on the screen if none is up, else at the back of
+  // queued_card_rewards. An empty reward is dropped, as addCardToRewards drops
+  // one with no cards.
+  void queue_card_reward(std::vector<Card> reward);
+
+  // Takes the card at `index` from the reward into the master deck, then
+  // resolves the reward as a skip does. Out-of-range is ignored rather than
+  // fatal — the action mask is what should have prevented it.
   void take_card_reward(int index);
 
-  // Closes the reward screen without taking anything.
+  // Resolves the reward on screen without taking anything. The next queued
+  // reward comes up; after the last, a combat's or rest site's reward leaves
+  // the room, and Orrery's leaves the player in the shop.
   void skip_card_reward();
 
   // Singing Bowl: +2 Max HP (and +2 HP) in place of the card, then closes the
@@ -703,6 +733,10 @@ struct RunState {
   // floor's first potion draw and continued after that.
   std::mt19937& potion_rng_for_floor();
 
+  // The floor's card generator, made from (seed, CardReward, floor) on the
+  // floor's first card draw and continued after that.
+  std::mt19937& card_rng_for_floor();
+
   // A potion's getPotency with Sacred Bark's doubling, for run-layer use.
   int potion_potency(PotionId id) const;
 
@@ -785,15 +819,10 @@ struct RunState {
   // Leaves the shop.
   void leave_shop();
 
-  // True while Cauldron's potion screen is open over the shop, which closes
-  // the shelves and the exit until close_potion_rewards().
+  // True while a reward screen is open over the shop — Cauldron's potions
+  // until close_potion_rewards(), Orrery's card rewards until the last is
+  // resolved — which closes the shelves and the exit.
   bool shop_is_covered() const;
-
-  // Card reward screens still owed after the current one (Prayer Wheel). A
-  // COUNT of screens rather than extra cards, because the relic gives a second
-  // reward that is "otherwise functionally identical to a normal card reward"
-  // — its own rarity rolls and its own take-or-skip.
-  int pending_extra_card_rewards = 0;
 
   // Combined shop discount: Membership Card and The Courier, multiplied.
   float shop_price_multiplier() const;

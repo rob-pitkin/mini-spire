@@ -669,7 +669,7 @@ TEST(ShopDiscounts, SmilingMaskHoldsAsTheBasePriceClimbs) {
 // sts_lightspeed sets the cost to 50 and THEN applies the discount factors,
 // which gives 25 with Membership Card. The wiki says price-reduction effects do
 // not affect removal at all when Smiling Mask is held — "always 50 Gold even if
-// its price would otherwise be lower". CLAUDE.md's rule 2 corollary makes the
+// its price would otherwise be lower". CLAUDE.md's parity corollary makes the
 // wiki the check, so 50 is what ships.
 TEST(ShopDiscounts, SmilingMaskOverridesTheDiscountRelics) {
   RunState run = at_a_shop_with(

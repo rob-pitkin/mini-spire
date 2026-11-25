@@ -252,11 +252,11 @@ per §1.
 
 ---
 
-## 7. Status: 135 of 140 wired
+## 7. Status: 137 of 140 wired
 
-The 5 not wired, enumerated against the `RelicId` enum on 2026-11-08 (not
-estimated): Pantograph; Orrery, Dolly's Mirror; Frozen Eye; Neow's Lament. The
-table below groups them by blocker. Ssserpent Head, Face of Cleric
+The 3 not wired, enumerated against the `RelicId` enum on 2026-11-25 (not
+estimated): Pantograph; Frozen Eye; Neow's Lament. Orrery and Dolly's Mirror
+shipped with §6.31 (task #65). The table below groups them by blocker. Ssserpent Head, Face of Cleric
 and N'loth's Hungry Face shipped with events step 1 (`events.md` §10; task
 #17), the last two because Face Trader can give them. Spirit Poop and Warped
 Tongs shipped with step 2, for Bonfire Spirits and Ominous Forge. Spirit Poop
@@ -289,9 +289,9 @@ tree appears only on a comment line, so the discrepancy is not comment noise.
 One of the two counts used a different rule and neither recorded which, which is
 the whole argument for pinning the command here.
 
-The 5 remaining are not one backlog. **Four wait on engine pieces that have
-nothing to do with relics** (a shop choice screen, Neow, a boss encounter), and
-Frozen Eye is excluded by design. The struck rows below are blockers already
+The 3 remaining are not one backlog. **Two wait on engine pieces that have
+nothing to do with relics** (Neow, a boss encounter), and Frozen Eye is
+excluded by design. The struck rows below are blockers already
 cleared:
 
 | blocker | relics waiting | note |
@@ -299,7 +299,7 @@ cleared:
 | ~~**Missing `Power`s**~~ | ~~Bronze Scales, Akabeko, Incense Burner, Fossilized Helix, Thread and Needle, Pen Nib~~ | ✅ **done.** All six Powers exist: Vigor, PenNibCharge, Intangible, Buffer, Thorns, PlatedArmor. Intangible is the one power that ticks — a named exception to the status model (Rob, 2026-09-12). Regen and Duplication have since joined it, and since 2026-10-10 it ticks at the end of the round rather than the player's turn, so Incense Burner's Intangible protects the enemy phase (`debuff-timing.md`). |
 | ~~**No curse acquisition**~~ | ~~Omamori, Darkstone Periapt, Calling Bell, and the unreachable halves of Du-Vu Doll and Cursed Key~~ | ✅ **cleared** (2026-10-18, `curse-effects.md`). All eleven curses' effects work, Blue Candle with them, and `add_card` is the obtain step: Omamori negates first, Darkstone Periapt counts what gets through, Calling Bell and Cursed Key bring curses in (§6 there). Calling Bell and Cursed Key stay unreachable until Neow. One gap is recorded: leaving a chest closed under Cursed Key (`v2-spec.md` §9) |
 | ~~**No colorless cards**~~ | ~~Toolbox, half of Prismatic Shard~~ | ✅ **cleared.** All 35 colorless cards are implemented (`colorless-effects.md`) and the shop's 2 colorless slots now stock. **Toolbox** is wired: a 1-of-3 colorless choice that pauses combat setup BEFORE the opening hand (§6.9 — Rob ruled, 2026-09-20). **Prismatic Shard** is now unblocked: §6.8 was ruled (Rob, 2026-09-21) to the Colorless half only, a deliberate divergence recorded in the README. ⚠️ CORRECTED earlier: Orrery, Dolly's Mirror and Cauldron never needed colorless — Cauldron is potions only, and the other two need a shop CHOICE SCREEN over normal card rewards. |
-| **Needs a shop choice screen** | Orrery, Dolly's Mirror | moved here from the colorless row |
+| ~~**Needs a shop choice screen**~~ | ~~Orrery, Dolly's Mirror~~ | ✅ **wired** (Rob, 2026-11-25, §6.31). Orrery: five card rewards over the shop at the shop's odds, on a queue shared with Prayer Wheel. Dolly's Mirror: a Duplicate deck choice over the whole deck. Both had been stocked by the shop and did nothing when bought. Building Orrery found task #66: the floor's card stream restarted on every draw, so Prayer Wheel's second reward mostly repeated the first |
 | ~~**Needs potion effects**~~ | ~~Cauldron~~ | ✅ **done** with potion step 6 (2026-10-18, `potion-effects.md` §6.2): five uniform potions onto a potion reward screen, and the hidden card reward StS rolls and removes. Cauldron moved here from the colorless row. ✅ **Toy Ornithopter and Sacred Bark wired** with potion step 1 (2026-10-05): `Hook::PotionDrunk` fires after a potion's effects, and Sacred Bark doubles `potion_potency`. |
 | ~~**Reachable, not wired**~~ | ~~Warped Tongs~~ | ✅ **wired** with events step 2 (Rob, 2026-11-07), since Ominous Forge's Rummage gives it. `atTurnStartPostDraw`, every turn: `UpgradeRandomCardAction`, one random card in hand that can be upgraded (not a Status) upgraded for the rest of combat. StS shuffles on `shuffleRng`, so the pick is on the combat stream, and nothing is drawn when no card qualifies. wiki.gg agrees |
 | **No events** | Neow's Lament, ~~Odd Mushroom~~, ~~Warped Tongs~~, ~~Spirit Poop~~, ~~Ssserpent Head~~ | Neow's Lament arrives with Neow. ✅ Odd Mushroom with step 4 (Mushrooms). ✅ Spirit Poop with step 2 (Bonfire Spirits). ✅ **Ssserpent Head wired** with events step 1 (2026-11-05): every `?` node pays 50, whatever it becomes (§6.18's note). Golden Idol, Gremlin Visage and Cultist Headpiece were referenced from code already |
@@ -1007,10 +1007,10 @@ to lose:**
    Rare draws. Real StS widens Common too, across the other characters' cards;
    ours cannot. That is a second-order consequence of §6.8's divergence rather
    than a new decision.
-3. **All three reward screens inherit it.** The combat reward, Dream Catcher's
-   rest-site reward and Prayer Wheel's second screen all route through
-   `generate_card_reward`, which is the same reason StS gets it everywhere by
-   hooking inside `getRewardCards`.
+3. **Every card reward inherits it.** The combat reward, Dream Catcher's
+   rest-site reward, Prayer Wheel's second and Orrery's five (§6.31) all route
+   through `roll_card_reward`, which is the same reason StS gets it everywhere
+   by hooking inside `getRewardCards`.
 
 **`reward_pool` is a SIBLING of `pool_of`, deliberately not a change to it.**
 `pool_of` feeds the shop's typed slots, and Prismatic Shard does not touch shop
@@ -1200,8 +1200,8 @@ mid-combat exclusion holds by the layer split rather than by a check.
 | StS | our site |
 |---|---|
 | `onObtainCard`, from `FastCardObtainEffect` / `ShowCardAndObtainEffect` — every way into the deck | `add_card`, before the uid is minted |
-| `onPreviewObtainCard`, from `getRewardCards` and the shop's `initCards` | `generate_card_reward`, `generate_shop` |
-| `onEquip` (pending combat reward) and `StoreRelic.purchaseRelic` (shop shelf) | the Egg cases in `obtain_relic`, over `card_reward` and `shop_cards` |
+| `onPreviewObtainCard`, from `getRewardCards` and the shop's `initCards` | `roll_card_reward`, `generate_shop` |
+| `onEquip` (pending combat reward) and `StoreRelic.purchaseRelic` (shop shelf) | the Egg cases in `obtain_relic`, over `card_reward`, `queued_card_rewards` (§6.31) and `shop_cards` |
 
 The preview path is what makes the **observation** right. A human sees "Bash+"
 on the reward screen; upgrading only in `add_card` would get the deck right and
@@ -1448,9 +1448,9 @@ not on draft, Codex, Discovery or choose-one screens — and the button calls
 does the same: `gain_max_hp(2)`, which heals 2 as the `true` does, then closes
 the screen exactly as `skip_card_reward` does, so a Prayer Wheel's second
 screen still follows and the room exits after the last one. Only
-`generate_card_reward` fills `card_reward`, and every caller is a normal
-reward — combat, elite, Prayer Wheel, Dream Catcher — so every screen offers
-it, which is the wiki's list. v2-spec §6 already reserves the action block.
+`roll_card_reward` makes a card reward, and every caller is a normal reward —
+combat, elite, Prayer Wheel, Dream Catcher, and since §6.31 Orrery — so every
+screen offers it, which is the wiki's list. v2-spec §6 already reserves the action block.
 
 **Wing Boots.** Three charges, set in `obtain_relic` (the constructor sets
 them in StS; our counter defaults to 0). While a charge remains,
@@ -1921,3 +1921,186 @@ the three `obtain_relic` cases. `relic.h`: `kEmptyCageCards`,
 (3, 5); a pick not preferring the unbottled copy (8); a transform without the
 upgrade (6); the pool keeping the card's own id (2); "N or fewer" made strict
 (4); a deck change refusing a bottled card (8).
+
+### 6.31 Orrery and Dolly's Mirror: card rewards over the shop, and a duplicate deck choice (task #65)
+
+**Status: agreed with Rob 2026-11-25, and built.** O1: the floor card stream
+(#66) is fixed in this batch. O2: one queue for Prayer Wheel and Orrery,
+rolled eagerly. O3: the rewards resolve front first, in roll order, and the
+run observation must show the whole queue (`v2-spec.md` §5.2's rulings).
+
+**Sources.** Decompiled `relics/Orrery`, `relics/DollysMirror`,
+`screens/CombatRewardScreen` (`open`, `setupItemReward`),
+`screens/CardRewardScreen.takeReward`, `rewards/RewardItem.claimReward`,
+`rooms/AbstractRoom` (`addCardToRewards`, `getCardRarity`), `rooms/ShopRoom`,
+`AbstractDungeon` (`getRewardCards`, `rollRarity`, `update`),
+`shop/StoreRelic.purchaseRelic`, `vfx/cardManip/ShowCardAndObtainEffect`,
+`core/OverlayMenu.update`. wiki.gg Orrery and Dolly's Mirror, checked
+2026-11-25.
+
+**Reachability, and a live bug.** Both are Shop-tier relics, so the shop's
+shop-relic slot stocks them today, and buying one takes the gold and does
+nothing. wiki.gg: both come only from the Merchant, and a shop has at most one
+Shop relic. The Courier's restock cannot add a second: `purchaseRelic`
+restocks from `rollRelicTier`, which is common, uncommon or rare. So Orrery,
+Dolly's Mirror and Cauldron are never bought in the same shop.
+
+**What StS does: Orrery.**
+- `onEquip` calls `addCardToRewards` four times, then
+  `combatRewardScreen.open`. `open` runs `setupItemReward`, which copies the
+  room's rewards and, because a `ShopRoom` is not an event, treasure or rest
+  room, adds a fifth card reward. Prayer Wheel's extra reward is
+  `MonsterRoom`-only, so it does not apply. Five card rewards, as wiki.gg says
+  ("choose and add 5 cards"). Reading `onEquip` alone gives four: this is the
+  same `open` call that gives Tiny House its card (§6.14).
+- All five are rolled at purchase, in that order, before the player sees any:
+  five `getRewardCards` calls on `cardRng`.
+- Odds: `ShopRoom` sets `baseRareCardChance` 9 (uncommon 37) and calls
+  `getCardRarity(roll, false)`, so no relic alters them. The rarity offset
+  applies and drifts as in any reward. `RewardSource::Shop` already encodes
+  this, for Cauldron's hidden roll (§6.2 of `potion-effects.md`).
+- Each is a normal card reward: Question Card +1, Busted Crown −2, Prismatic
+  Shard's pool, no duplicate within one reward, the Eggs preview. The upgrade
+  chance is 0 in Act 1. wiki.gg confirms Question Card, Busted Crown, Singing
+  Bowl (+2 Max HP for each reward skipped that way, 10 for all five) and the
+  Eggs.
+- Presentation: one screen listing five card rewards. Opening one shows its
+  cards, and Skip closes back to the list with the reward still on it:
+  `takeReward` removes a reward only when a card is taken or Singing Bowl's
+  HP is chosen. So **a human sees every reward's cards before committing to
+  any**, and resolves them in any order. A cancel button closes the screen and
+  drops whatever is left, and the player is back in the shop and can keep
+  buying.
+- The order of resolution has no mechanical effect. All five are rolled before
+  any is resolved, and resolving one changes no other. Only what the player
+  knows depends on presentation.
+
+**What StS does: Dolly's Mirror.**
+- `onEquip` opens a grid select over the whole master deck: one card, no
+  cancel. On selection, `makeStatEquivalentCopy` with the three bottle flags
+  cleared, obtained through `ShowCardAndObtainEffect`.
+- Candidates: every card, curses and bottled cards included. wiki.gg: a
+  bottled card can be copied, and the copy is not bottled.
+- The copy keeps upgrades and per-card values (wiki.gg: Searing Blow keeps the
+  original's current value). In the engine a Searing Blow rung is its CardId,
+  and the bottle is the only other per-copy field in the master deck, which the
+  copy drops. So every copy of a CardId gives the same result, and a pick named
+  by CardId is exact. The §6.30 P2 question does not arise.
+- Obtaining: `ShowCardAndObtainEffect`'s own Omamori check (a copied curse is
+  negated and spends a charge), then `Soul.obtain`: Ceramic Fish, Darkstone
+  Periapt, the Eggs. `add_card` is that step in the engine.
+- No purge in a shop. `ShopRoom.update` purges any card left in
+  `gridSelectScreen.selectedCards`, but it runs only from `room.update()`,
+  which the grid and shop screens skip (`AbstractDungeon.update`'s GRID case
+  calls it only while peeking). The relic reads and clears the selection in
+  `OverlayMenu.update` in the same frame. Bottled relics bought in a shop take
+  the same path.
+- No randomness.
+
+**A bug in the floor's card stream (task #66), which Orrery depends on.**
+`generate_card_reward` makes the floor's CardReward stream fresh from
+`(run_seed, CardReward, floor)` on every call. So a floor with two card rewards
+replays the first one's draws for the second, and only the rarity counter
+differs between them. Prayer Wheel's second screen has this today: a probe over
+seeds 1–200 (macOS) found it identical to the first screen in 175. In StS both
+rewards draw in turn from one `cardRng`. Orrery's five rewards would match each
+other the same way. The other draws on the floor's card stream (Cursed Key's
+chest curse, Match and Keep's board, Cauldron's hidden roll, Dream Catcher's
+reward) are each the only card draw on their floor today, so they are
+unaffected. The fix is the
+pattern `potion_rng_for_floor` already uses: `card_rng_for_floor()`, made on
+the floor's first card draw and continued after that, used by every draw site.
+Only Prayer Wheel's second screen changes; no fight moves, since the combat
+streams are separate.
+
+**Engine design.**
+- **Floor card stream.** `card_rng_for_floor()` as above; every
+  `make_stream(run_seed, RngStream::CardReward, floor)` call site switches to
+  it.
+- **Queued card rewards.** `card_reward` stays the reward on screen, and
+  `queued_card_rewards` (a vector of rewards) holds the ones rolled after it.
+  Taking, skipping or Singing Bowl's HP resolves the front reward and moves the
+  next one up. Prayer Wheel's second reward is rolled eagerly with the first,
+  as `setupItemReward` does, replacing the `pending_extra_card_rewards` count.
+  With the floor stream fixed, eager and lazy rolling give the same cards. The
+  queue is for the observation (O3).
+- **Orrery.** `obtain_relic(Orrery)` rolls five rewards with
+  `RewardSource::Shop` into `card_reward` and the queue. In `Phase::Shop` the
+  card reward actions work while a reward is up. `shop_is_covered()` is also
+  true while `card_reward` is non-empty, which closes the shelves and the exit.
+  When the last reward is resolved the player is still in the shop; a combat's
+  rewards leave the room as now. `card_reward`'s header note ("Empty outside
+  `Phase::Reward`") changes to name the shop case.
+- StS's cancel button, which drops every remaining reward, has the same effect
+  as skipping each in turn, so there is no separate action for it.
+- **Dolly's Mirror.** A new `DeckChoicePurpose::Duplicate`, appended (the enum
+  is the future `pending_purpose` one-hot's order). The action layout does not
+  change: the Purpose action block is the shop and rest menu, not this enum.
+  `obtain_relic(DollysMirror)` queues the choice when the master deck has a
+  card, as the Bottles do; the empty deck is unreachable, but an empty choice
+  is never queued. Candidates: every CardId in the master deck. Resolving
+  copies the first copy of the CardId, clears its uid and bottle, and passes it
+  to `add_card`.
+- `buy_relic` already acquires before charging, so the gold is taken when the
+  screen opens. In StS it is too.
+
+**As built.** `run_state.h`/`.cc`: `card_rng_for_floor()` with
+`floor_card_rng` and `floor_card_rng_floor`, used by `roll_card_reward`,
+`open_chest`'s Cursed Key curse and `match_and_keep_board`;
+`roll_card_reward` (split out of `generate_card_reward`), `queue_card_reward`
+and `queued_card_rewards`, replacing `pending_extra_card_rewards`;
+`skip_card_reward` bringing the next reward up and staying in a shop;
+`shop_is_covered` counting a card reward; the Eggs' onEquip walking the queue;
+`DeckChoicePurpose::Duplicate` in `choice_can_take` and
+`resolve_deck_choice`; the Orrery and Dolly's Mirror `obtain_relic` cases;
+Cauldron's hidden roll now a plain `roll_card_reward`. `relic.h`:
+`kOrreryCardRewards`.
+
+**Tests** (`tests/test_relic_state.cc`; each holds for any draw; decks built
+through `add_card`):
+1. `FloorCardStream.*`: a second reward advances the floor's generator past
+   where the first left it; a new floor starts from a fresh one; Cursed Key's
+   curse and Match and Keep's board draw from it.
+2. `RewardRelics.PrayerWheel*`, `SingingBowlLeavesPrayerWheelsSecondScreen`:
+   the second reward is queued at the end of the fight and comes up when the
+   first is resolved; none on an elite; the room is left after the last.
+3. `OrreryRelic.*`: buying it charges the price and puts five rewards over the
+   shop, Question Card and Busted Crown sizing each; the shelves and exit stay
+   closed until the last is resolved, and the player is then still in the shop;
+   a taken card joins the deck; Singing Bowl pays 2 Max HP per reward; over 64
+   seeds the five equal a twin's five `RewardSource::Shop` rolls, in order.
+4. `DollysMirrorRelic.*`: candidates are every CardId in the deck, Regret and
+   Curse of the Bell included; Bash+ and a Searing Blow rung copy exactly, with
+   a uid of their own; a bottled card's copy is unbottled and the original
+   keeps its bottle; Omamori negates a copied curse and spends a charge;
+   Ceramic Fish pays 9 and Molten Egg upgrades a copied Strike; an empty deck
+   opens no choice; the shop waits while the choice is open and stays open
+   after, with nothing removed.
+5. `EggRelics.PickingUpAnEggUpgradesTheQueuedCardRewards`.
+
+**Mutation checks, all caught** (the tests that failed in brackets): a reward
+on a fresh stream (1), or on a copy of the floor's (1); Cursed Key's curse and
+Match and Keep's board on their own copies (1); the floor generator never
+re-seeded (1); Prayer Wheel's reward not queued (2); the last reward leaving
+the shop (3); `shop_is_covered` ignoring card rewards (3); Orrery at a fight's
+odds (3, the seed sweep); four rewards instead of five (3); the queue resolved
+back first (3); the copy keeping its bottle (4); the copy bypassing Omamori
+(4); candidates falling back to the purgeable list (4, Curse of the Bell); the
+choice left pending (4); the Eggs skipping the queue (5); an empty deck
+queuing a choice (4).
+
+**The questions as they were put** (ruled above):
+- **O1. Fix the floor card stream (#66) in this batch.** Recommended: yes.
+  Orrery cannot work without it, the fix reuses the potion stream's pattern,
+  and it corrects Prayer Wheel's second screen.
+- **O2. One queue for Prayer Wheel and Orrery, rolled eagerly.** Recommended:
+  yes. One mechanism instead of a count for one relic and a list for the
+  other, and the state then holds what a human can see.
+- **O3. Presentation.** A human sees all queued rewards' cards before choosing
+  any. Recommended: the agent resolves them front first, in roll order, and
+  every queued reward stays in the state so the run observation (#9) can show
+  them all; record that as a requirement on #9's observation design. Order has
+  no mechanical effect, so front first loses nothing a human has, provided the
+  observation shows the queue. The alternatives: observe only the front reward
+  (Prayer Wheel's model today, a recorded gap), or a (reward, card) action that
+  picks from any reward (an action-space change with no mechanical benefit).

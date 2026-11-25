@@ -67,7 +67,7 @@ it exists. Sections not listed here have no code behind them yet.
 | 4.2 | potion drops, elite relics, treasure chests | ✅ `run_state.cc` |
 | 4.3 | shops: 5 class cards + 2 colorless + 3 relics + 3 potions, pricing, sale slot, removal | ✅ **complete** — the colorless slots landed with the colorless card effects |
 | 5.1 | `RelicId` (140) and `PotionId` (33) vocabularies | ✅ `relic.{h,cc}`, `potion.{h,cc}` |
-| 3.0.1 | relics/potions as first-class `CombatState` | ✅ held, observed and usable; relic effects 135/140 (`relic-effects.md` §7), potion effects 33/33 (`potion-effects.md` §8 steps 1–6; the TUI belt is step 7) |
+| 3.0.1 | relics/potions as first-class `CombatState` | ✅ held, observed and usable; relic effects 137/140 (`relic-effects.md` §7), potion effects 33/33 (`potion-effects.md` §8 steps 1–6; the TUI belt is step 7) |
 | 4.4 | Neow | ❌ |
 | 8 | rest sites (rest / smith) | ✅ `run_state.cc` |
 | 5 | the v2 observation | ❌ — the env still emits v1.0.0's 1,772 floats |
@@ -1270,6 +1270,13 @@ and the map.
 >   generated offers (Discovery) are in no pile.
 > - **Blocks are added as their data sources land**, not laid out ahead of time
 >   with zero writers. Each addition bumps the layout version (§10.4).
+> - **Queued card rewards are observed (Rob, 2026-11-25, `relic-effects.md`
+>   §6.31 O3).** StS shows every card reward on a screen at once, and a human
+>   can open each before taking any: Prayer Wheel's two, Orrery's five. The
+>   engine resolves them front first in roll order, which loses nothing
+>   mechanically (no reward changes another), so the observation must show
+>   every reward in `RunState::queued_card_rewards`, not only the one on
+>   screen. No block carries them yet (task #9).
 > - ⚠️ Stale row: the player block is **40** floats in code, not 34, after six
 >   Powers were added (Vigor, Thorns, Plated Armor, Intangible, Buffer, Pen Nib
 >   charge).
@@ -2068,7 +2075,7 @@ a Linear board disagrees with it, the spec wins.
    design was built around). ⚠️ Lift/Toke/Dig need relics.
 7. Shops ✅ — all 14 slots stock, including the 2 colorless ones, which waited
    on the colorless card effects (`colorless-effects.md`). Relic and potion
-   effects are the remainder of this step: relics 135/140
+   effects are the remainder of this step: relics 137/140
    (`relic-effects.md` §7), potions 33/33 (`potion-effects.md` §8).
    Events: designed and ruled (`events.md`, 2026-10-22), built in that
    document's five steps (§8 there), all built (2026-11-08).

@@ -26,6 +26,14 @@ const HeldRelic* find_relic(const RunState& run, RelicId id) {
   return nullptr;
 }
 
+// A card reward as its CardIds, which is all an offer carries (an Egg's
+// upgrade changes the id), so two rewards compare by this.
+std::vector<CardId> ids(const std::vector<Card>& reward) {
+  std::vector<CardId> out;
+  for (const Card& card : reward) out.push_back(card.card_id);
+  return out;
+}
+
 }  // namespace
 
 // ------------------------------------------------------------- the starter
@@ -395,7 +403,8 @@ TEST(SmokeBombEscape, OwesNoPrayerWheelScreen) {
   run.begin_combat(EncounterPool::Weak);
   run.combat.outcome = Outcome::Escaped;
   run.end_combat();
-  EXPECT_EQ(run.pending_extra_card_rewards, 0);
+  EXPECT_TRUE(run.card_reward.empty());
+  EXPECT_TRUE(run.queued_card_rewards.empty());
   EXPECT_EQ(run.phase, Phase::Map);
 }
 
@@ -535,6 +544,54 @@ TEST(FloorPotionStream, TheDropContinuesWhereTheFightLeftIt) {
   twin.floor_potion_rng_floor = twin.floor;
   twin.roll_potion_drop(/*rewards_already_on_screen=*/2);
   EXPECT_TRUE(run.floor_potion_rng == twin.floor_potion_rng);
+}
+
+// ------------------------------------------ the floor's card stream (#66)
+//
+// relic-effects.md §6.31. Each draw site must continue the floor's generator;
+// a freshly derived one replays the numbers the last draw used. These check
+// the generator's state, so they hold whatever cards come out.
+
+TEST(FloorCardStream, ASecondRewardDrawsAfterTheFirst) {
+  RunState run = RunState::start(1);
+  run.floor = 3;
+  run.roll_card_reward(RewardSource::Monster);
+  ASSERT_EQ(run.floor_card_rng_floor, 3);
+  const std::mt19937 after_first = run.floor_card_rng;
+  run.roll_card_reward(RewardSource::Monster);
+  EXPECT_FALSE(run.floor_card_rng == after_first)
+      << "the second reward did not draw from the floor's generator";
+}
+
+TEST(FloorCardStream, TheFirstDrawOnAFloorStartsFresh) {
+  RunState run = RunState::start(1);
+  run.floor = 3;
+  run.roll_card_reward(RewardSource::Monster);
+  run.floor = 4;
+  const std::mt19937 fresh =
+      make_stream(run.run_seed, RngStream::CardReward, 4);
+  EXPECT_TRUE(run.card_rng_for_floor() == fresh);
+}
+
+TEST(FloorCardStream, CursedKeysCurseDrawsFromIt) {
+  RunState run = RunState::start(1);
+  run.floor = 3;
+  run.obtain_relic(RelicId::CursedKey);
+  run.open_chest();
+  const std::mt19937 fresh =
+      make_stream(run.run_seed, RngStream::CardReward, 3);
+  ASSERT_EQ(run.floor_card_rng_floor, 3);
+  EXPECT_FALSE(run.floor_card_rng == fresh) << "the curse used its own copy";
+}
+
+TEST(FloorCardStream, MatchAndKeepsBoardDrawsFromIt) {
+  RunState run = RunState::start(1);
+  run.floor = 3;
+  run.match_and_keep_board();
+  const std::mt19937 fresh =
+      make_stream(run.run_seed, RngStream::CardReward, 3);
+  ASSERT_EQ(run.floor_card_rng_floor, 3);
+  EXPECT_FALSE(run.floor_card_rng == fresh) << "the board used its own copy";
 }
 
 // ------------------------------------------------ the potion reward screen
@@ -679,6 +736,232 @@ TEST(CauldronRelic, RollsAndDiscardsACardRewardAtShopOdds) {
     ASSERT_EQ(run.card_reward.size(), 1u);
     EXPECT_EQ(run.card_reward[0].card_id, CardId::Strike);
   }
+}
+
+// ------------------------------------------------- Orrery (§6.31, task #65)
+
+// A shop with Orrery on its relic shelf, bought. Relics are taken first, so
+// the shop is stocked with them held.
+RunState with_orrery_bought(std::vector<RelicId> held = {}) {
+  RunState run = RunState::start(1);
+  for (RelicId id : held) run.obtain_relic(id);
+  run.floor = 5;
+  run.gold = 999;
+  run.phase = Phase::Shop;
+  run.generate_shop();
+  run.shop_relics = {ShopRelic{RelicId::Orrery, 150, false}};
+  run.buy_relic(0);
+  return run;
+}
+
+TEST(OrreryRelic, BuyingItPutsFiveCardRewardsOverTheShop) {
+  const RunState run = with_orrery_bought();
+  EXPECT_TRUE(run.has_relic(RelicId::Orrery));
+  EXPECT_EQ(run.gold, 999 - 150);
+  EXPECT_EQ(static_cast<int>(run.card_reward.size()), kCardRewardSize);
+  ASSERT_EQ(static_cast<int>(run.queued_card_rewards.size()),
+            kOrreryCardRewards - 1);
+  for (const std::vector<Card>& reward : run.queued_card_rewards) {
+    EXPECT_EQ(static_cast<int>(reward.size()), kCardRewardSize);
+  }
+  EXPECT_EQ(run.phase, Phase::Shop);
+  EXPECT_TRUE(run.shop_is_covered());
+}
+
+TEST(OrreryRelic, TheShopIsCoveredUntilTheLastRewardIsResolved) {
+  RunState run = with_orrery_bought();
+  const int gold = run.gold;
+  run.buy_card(0);
+  EXPECT_EQ(run.gold, gold) << "bought through Orrery's screen";
+  run.leave_shop();
+  EXPECT_EQ(run.phase, Phase::Shop) << "left through Orrery's screen";
+
+  // Take from the first reward; the next comes up.
+  const CardId taken = run.card_reward[1].card_id;
+  const std::vector<Card> second = run.queued_card_rewards.front();
+  const size_t deck = run.master_deck.size();
+  run.take_card_reward(1);
+  ASSERT_EQ(run.master_deck.size(), deck + 1);
+  EXPECT_EQ(run.master_deck.back().card_id, taken);
+  EXPECT_EQ(ids(run.card_reward), ids(second));
+
+  // Skip the other four; the shop is covered until the last is gone.
+  for (int i = 0; i < kOrreryCardRewards - 1; ++i) {
+    EXPECT_TRUE(run.shop_is_covered()) << "uncovered with rewards left";
+    run.skip_card_reward();
+  }
+  EXPECT_TRUE(run.card_reward.empty());
+  EXPECT_TRUE(run.queued_card_rewards.empty());
+  EXPECT_FALSE(run.shop_is_covered());
+  EXPECT_EQ(run.phase, Phase::Shop) << "the last reward left the shop";
+
+  run.buy_card(0);
+  EXPECT_LT(run.gold, gold) << "the shelves stayed closed";
+  run.leave_shop();
+  EXPECT_EQ(run.phase, Phase::Map);
+}
+
+TEST(OrreryRelic, QuestionCardAndBustedCrownSizeEveryReward) {
+  for (const auto& [relic, size] :
+       {std::pair{RelicId::QuestionCard, kCardRewardSize + 1},
+        std::pair{RelicId::BustedCrown, kCardRewardSize - 2}}) {
+    const RunState run = with_orrery_bought({relic});
+    EXPECT_EQ(static_cast<int>(run.card_reward.size()), size);
+    for (const std::vector<Card>& reward : run.queued_card_rewards) {
+      EXPECT_EQ(static_cast<int>(reward.size()), size);
+    }
+  }
+}
+
+TEST(OrreryRelic, SingingBowlTradesEachRewardForTwoMaxHp) {
+  RunState run = with_orrery_bought({RelicId::SingingBowl});
+  const int max_hp = run.max_hp;
+  const size_t deck = run.master_deck.size();
+  for (int i = 0; i < kOrreryCardRewards; ++i) run.take_max_hp_instead();
+  EXPECT_EQ(run.max_hp, max_hp + kOrreryCardRewards * kSingingBowlMaxHp);
+  EXPECT_EQ(run.master_deck.size(), deck);
+  EXPECT_FALSE(run.shop_is_covered());
+  EXPECT_EQ(run.phase, Phase::Shop);
+}
+
+TEST(OrreryRelic, RollsItsFiveRewardsInOrderAtShopOdds) {
+  // The rewards are five shop-odds rolls on the floor's card stream, in roll
+  // order: the one on screen first. A twin rolling them directly must match.
+  // An invariant for every seed; the shop's 9 differs from a fight's 3 only on
+  // a low roll, hence 64 seeds.
+  for (uint64_t seed = 1; seed <= 64; ++seed) {
+    RunState run = RunState::start(seed);
+    run.phase = Phase::Shop;
+    run.obtain_relic(RelicId::Orrery);
+
+    RunState twin = RunState::start(seed);
+    twin.phase = Phase::Shop;
+    std::vector<std::vector<Card>> rolled;
+    for (int i = 0; i < kOrreryCardRewards; ++i) {
+      rolled.push_back(twin.roll_card_reward(RewardSource::Shop));
+    }
+
+    ASSERT_EQ(run.queued_card_rewards.size(), rolled.size() - 1);
+    EXPECT_EQ(ids(run.card_reward), ids(rolled[0])) << "seed " << seed;
+    for (size_t i = 1; i < rolled.size(); ++i) {
+      EXPECT_EQ(ids(run.queued_card_rewards[i - 1]), ids(rolled[i]))
+          << "seed " << seed << " reward " << i;
+    }
+    EXPECT_EQ(run.card_rarity_factor, twin.card_rarity_factor) << "seed " << seed;
+  }
+}
+
+// --------------------------------------------- Dolly's Mirror (§6.31, #65)
+
+// A shop with Dolly's Mirror on its relic shelf, bought, over the starter deck
+// plus `extra` (added through add_card before the relics in `held`).
+RunState with_mirror_bought(std::vector<Card> extra = {},
+                            std::vector<RelicId> held = {}) {
+  RunState run = RunState::start(1);
+  for (const Card& card : extra) run.add_card(card);
+  for (RelicId id : held) run.obtain_relic(id);
+  run.floor = 5;
+  run.gold = 999;
+  run.phase = Phase::Shop;
+  run.generate_shop();
+  run.shop_relics = {ShopRelic{RelicId::DollysMirror, 150, false}};
+  run.buy_relic(0);
+  return run;
+}
+
+// The whole master deck: Curse of the Bell too, which is not purgeable, so a
+// choice falling back to the purgeable list would leave it out.
+TEST(DollysMirrorRelic, OffersEveryCardInTheDeckCursesIncluded) {
+  const RunState run = with_mirror_bought(
+      {Card{CardId::Regret}, Card{CardId::CurseOfTheBell}});
+  ASSERT_TRUE(run.has_pending_deck_choice());
+  EXPECT_EQ(run.pending_deck_choices.front().purpose,
+            DeckChoicePurpose::Duplicate);
+  std::vector<CardId> in_deck;
+  for (const Card& card : run.master_deck) {
+    if (std::find(in_deck.begin(), in_deck.end(), card.card_id) ==
+        in_deck.end()) {
+      in_deck.push_back(card.card_id);
+    }
+  }
+  std::sort(in_deck.begin(), in_deck.end());
+  EXPECT_EQ(run.deck_choice_candidates(), in_deck);
+}
+
+TEST(DollysMirrorRelic, CopiesTheCardAsItIs) {
+  for (CardId id : {CardId::BashPlus, CardId::SearingBlow3}) {
+    RunState run = with_mirror_bought({Card{id}});
+    const size_t deck = run.master_deck.size();
+    ASSERT_TRUE(run.resolve_deck_choice(id));
+    ASSERT_EQ(run.master_deck.size(), deck + 1) << "nothing was copied";
+    EXPECT_EQ(run.master_deck.back().card_id, id);
+    EXPECT_NE(run.master_deck.back().uid,
+              run.master_deck[run.master_deck.size() - 2].uid)
+        << "the copy has no identity of its own";
+    EXPECT_FALSE(run.has_pending_deck_choice());
+  }
+}
+
+TEST(DollysMirrorRelic, ABottledCardsCopyIsNotBottled) {
+  RunState run = RunState::start(1);
+  for (Card& card : run.master_deck) {
+    if (card.card_id == CardId::Bash) card.bottle = Bottle::Flame;
+  }
+  run.phase = Phase::Shop;
+  run.obtain_relic(RelicId::DollysMirror);
+  ASSERT_TRUE(run.resolve_deck_choice(CardId::Bash));
+  int bottled = 0, plain = 0;
+  for (const Card& card : run.master_deck) {
+    if (card.card_id != CardId::Bash) continue;
+    (card.bottle == Bottle::Flame ? bottled : plain) += 1;
+  }
+  EXPECT_EQ(bottled, 1) << "the original lost its bottle";
+  EXPECT_EQ(plain, 1) << "the copy is bottled, or was not made";
+}
+
+TEST(DollysMirrorRelic, ACopiedCurseMeetsOmamori) {
+  RunState run = with_mirror_bought({Card{CardId::Regret}},
+                                    {RelicId::Omamori});
+  const size_t deck = run.master_deck.size();
+  ASSERT_TRUE(run.resolve_deck_choice(CardId::Regret));
+  EXPECT_EQ(run.master_deck.size(), deck) << "Omamori did not negate the copy";
+  EXPECT_EQ(run.held_relic(RelicId::Omamori)->counter, kOmamoriCharges - 1);
+}
+
+TEST(DollysMirrorRelic, TheCopyIsObtained) {
+  // Ceramic Fish pays for it, and Molten Egg upgrades an Attack's copy.
+  RunState run =
+      with_mirror_bought({}, {RelicId::CeramicFish, RelicId::MoltenEgg});
+  const int gold = run.gold;
+  ASSERT_TRUE(run.resolve_deck_choice(CardId::Strike));
+  EXPECT_EQ(run.gold, gold + kCeramicFishGold);
+  EXPECT_EQ(run.master_deck.back().card_id, CardId::StrikePlus);
+}
+
+TEST(DollysMirrorRelic, AnEmptyDeckOpensNoChoice) {
+  RunState run = RunState::start(1);
+  run.master_deck.clear();
+  run.phase = Phase::Shop;
+  run.obtain_relic(RelicId::DollysMirror);
+  EXPECT_TRUE(run.has_relic(RelicId::DollysMirror));
+  EXPECT_FALSE(run.has_pending_deck_choice());
+}
+
+TEST(DollysMirrorRelic, TheShopWaitsAndStaysOpen) {
+  RunState run = with_mirror_bought();
+  EXPECT_EQ(run.gold, 999 - 150);
+  const int gold = run.gold;
+  run.buy_card(0);
+  EXPECT_EQ(run.gold, gold) << "bought while the choice was open";
+
+  const size_t deck = run.master_deck.size();
+  ASSERT_TRUE(run.resolve_deck_choice(CardId::Defend));
+  EXPECT_EQ(run.master_deck.size(), deck + 1) << "a card was removed";
+  EXPECT_EQ(run.phase, Phase::Shop);
+  run.buy_card(0);
+  EXPECT_LT(run.gold, gold);
+  run.leave_shop();
+  EXPECT_EQ(run.phase, Phase::Map);
 }
 
 TEST(CardRarityOdds, ShopMonsterEliteAndBossThresholds) {
@@ -947,17 +1230,23 @@ TEST(RewardRelics, BustedCrownDoesNotShrinkTheShop) {
 
 // ------------------------------------------------------------ Prayer Wheel
 
-// A SECOND screen, not more cards on the first. Taking or skipping the first
-// rolls another instead of leaving the room.
+// A second reward, not more cards on the first, rolled with it when the screen
+// opens (relic-effects.md §6.31). Resolving the first brings it up instead of
+// leaving the room.
 TEST(RewardRelics, PrayerWheelGivesASecondCardRewardScreen) {
   RunState run = fight_and_win({RelicId::PrayerWheel}, EncounterPool::Weak);
   const size_t first_size = run.card_reward.size();
   ASSERT_GT(first_size, 0u);
+  ASSERT_EQ(run.queued_card_rewards.size(), 1u)
+      << "the second reward was not rolled with the first";
+  const std::vector<Card> second = run.queued_card_rewards.front();
+  EXPECT_EQ(second.size(), first_size);
 
   run.skip_card_reward();
 
-  EXPECT_EQ(run.card_reward.size(), first_size)
-      << "Prayer Wheel did not roll a second screen";
+  EXPECT_EQ(ids(run.card_reward), ids(second))
+      << "the queued reward did not come up";
+  EXPECT_TRUE(run.queued_card_rewards.empty());
   EXPECT_EQ(run.phase, Phase::Reward) << "the run left before the second screen";
 
   run.skip_card_reward();
@@ -1006,13 +1295,15 @@ TEST(RewardRelics, SingingBowlTradesTheCardForTwoMaxHp) {
 // It closes ONE screen. A Prayer Wheel's second reward still follows.
 TEST(RewardRelics, SingingBowlLeavesPrayerWheelsSecondScreen) {
   RunState run = at_a_card_reward(true);
-  run.combat_source = RewardSource::Monster;
-  run.pending_extra_card_rewards = 1;
+  const std::vector<Card> second = {Card{CardId::Clash}, Card{CardId::Flex}};
+  run.queued_card_rewards = {second};
 
   run.take_max_hp_instead();
 
-  EXPECT_FALSE(run.card_reward.empty()) << "the second screen did not open";
-  EXPECT_EQ(run.pending_extra_card_rewards, 0);
+  EXPECT_EQ(ids(run.card_reward), ids(second))
+      << "the second screen did not open";
+  EXPECT_TRUE(run.queued_card_rewards.empty());
+  EXPECT_EQ(run.phase, Phase::Reward);
 }
 
 TEST(RewardRelics, WithoutSingingBowlThereIsNoMaxHpOption) {
@@ -1027,7 +1318,8 @@ TEST(RewardRelics, WithoutSingingBowlThereIsNoMaxHpOption) {
 
 TEST(RewardRelics, PrayerWheelDoesNotFireOnElites) {
   RunState run = fight_and_win({RelicId::PrayerWheel}, EncounterPool::Elite);
-  EXPECT_EQ(run.pending_extra_card_rewards, 0);
+  EXPECT_FALSE(run.card_reward.empty());
+  EXPECT_TRUE(run.queued_card_rewards.empty());
 }
 
 // -------------------------------------------------------------- Black Star
@@ -1748,6 +2040,20 @@ TEST(EggRelics, PickingUpAnEggUpgradesThePendingCardReward) {
   EXPECT_EQ(run.card_reward[0].card_id, CardId::Strike);
   EXPECT_EQ(run.card_reward[1].card_id, CardId::Defend);
   EXPECT_EQ(run.card_reward[2].card_id, CardId::InflamePlus);
+}
+
+// An Egg's onEquip previews every card reward on the screen, so a queued one
+// (Prayer Wheel's second, Orrery's) is upgraded too (relic-effects.md §6.31).
+TEST(EggRelics, PickingUpAnEggUpgradesTheQueuedCardRewards) {
+  RunState run = RunState::start(1);
+  run.card_reward = {Card{CardId::Strike}};
+  run.queued_card_rewards = {{Card{CardId::Inflame}, Card{CardId::Defend}}};
+
+  run.obtain_relic(RelicId::FrozenEgg);
+
+  ASSERT_EQ(run.queued_card_rewards.size(), 1u);
+  EXPECT_EQ(run.queued_card_rewards[0][0].card_id, CardId::InflamePlus);
+  EXPECT_EQ(run.queued_card_rewards[0][1].card_id, CardId::Defend);
 }
 
 // StoreRelic.purchaseRelic: buying an Egg upgrades the shelf in front of you.

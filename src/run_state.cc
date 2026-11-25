@@ -299,6 +299,9 @@ bool choice_can_take(const PendingDeckChoice& choice, const Card& card) {
   if (choice.purpose == DeckChoicePurpose::Bottle) {
     return bottle_can_take(card, bottle_of(choice.relic));
   }
+  // Dolly's Mirror: gridSelectScreen.open(masterDeck, …) — every card, curses
+  // and bottled cards included (§6.31).
+  if (choice.purpose == DeckChoicePurpose::Duplicate) return true;
   if (std::find(choice.staged_uids.begin(), choice.staged_uids.end(),
                 card.uid) != choice.staged_uids.end()) {
     return false;  // already picked
@@ -349,6 +352,22 @@ bool RunState::resolve_deck_choice(CardId id) {
     }
   }
   if (pick < 0) return false;
+
+  if (choice.purpose == DeckChoicePurpose::Duplicate) {
+    // makeStatEquivalentCopy with the bottle flags cleared, then obtained, so
+    // Omamori, Ceramic Fish, Darkstone Periapt and the Eggs see it; add_card
+    // mints its uid. Every copy of a CardId gives the same copy, so which one
+    // was picked does not matter (§6.31). Off the queue first, as below.
+    Card copy = master_deck[pick];
+    copy.bottle = Bottle::None;
+    pending_deck_choices.erase(pending_deck_choices.begin());
+    add_card(copy);
+    if (pending_deck_choices.empty() && leave_room_after_deck_choice) {
+      leave_room_after_deck_choice = false;
+      leave_room();
+    }
+    return true;
+  }
 
   if (choice.purpose == DeckChoicePurpose::Bottle) {
     master_deck[pick].bottle = bottle_of(choice.relic);
@@ -557,6 +576,9 @@ bool RunState::obtain_relic(RelicId id) {
     case RelicId::MoltenEgg:
     case RelicId::ToxicEgg:
       for (Card& offer : card_reward) apply_egg_upgrades(offer);
+      for (std::vector<Card>& queued : queued_card_rewards) {
+        for (Card& offer : queued) apply_egg_upgrades(offer);
+      }
       for (ShopItem& item : shop_cards) apply_egg_upgrades(item.card);
       break;
 
@@ -662,12 +684,30 @@ bool RunState::obtain_relic(RelicId id) {
       for (int i = 0; i < kCauldronPotions; ++i) {
         brewed.push_back(any_potion(potion_rng_for_floor()));
       }
-      const std::vector<Card> on_screen = card_reward;
-      generate_card_reward(RewardSource::Shop);
-      card_reward = on_screen;
+      roll_card_reward(RewardSource::Shop);  // rolled, then removed
       offer_potion_rewards(brewed);
       break;
     }
+
+    // Orrery (§6.31): four addCardToRewards and setupItemReward's fifth, all
+    // rolled now at the shop's odds and shown over the shop, which they cover
+    // until the last is resolved. Shop-only, so RewardSource::Shop.
+    case RelicId::Orrery:
+      for (int i = 0; i < kOrreryCardRewards; ++i) {
+        queue_card_reward(roll_card_reward(RewardSource::Shop));
+      }
+      break;
+
+    // Dolly's Mirror (§6.31): a grid select over the whole master deck, one
+    // card, no cancel; resolve_deck_choice copies it. Queued only when there
+    // is a card to copy, as the Bottles are.
+    case RelicId::DollysMirror:
+      if (!master_deck.empty()) {
+        pending_deck_choices.push_back(
+            PendingDeckChoice{DeckChoicePurpose::Duplicate, id, 1, {},
+                              std::nullopt});
+      }
+      break;
 
     // The Bottles open a forced choice over the deck (§6.23). StS opens it only
     // when a candidate exists; with none, the relic is simply held. Spawn
@@ -770,6 +810,15 @@ std::mt19937& RunState::potion_rng_for_floor() {
     floor_potion_rng_floor = floor;
   }
   return floor_potion_rng;
+}
+
+std::mt19937& RunState::card_rng_for_floor() {
+  if (floor_card_rng_floor != floor) {
+    floor_card_rng = make_stream(run_seed, RngStream::CardReward,
+                                 static_cast<uint32_t>(floor));
+    floor_card_rng_floor = floor;
+  }
+  return floor_card_rng;
 }
 
 int RunState::potion_potency(PotionId id) const {
@@ -980,14 +1029,12 @@ void RunState::open_chest() {
   // BEFORE the chest rolls or adds anything, so the curse is in the deck before
   // the chest's relic — an Omamori from this chest cannot block it. A uniform
   // pick over CURSE_POOL, which is getCurse's ten. StS draws it from cardRng,
-  // the card-reward stream; this is the floor's CardReward stream, which a
-  // treasure floor never otherwise draws from (Rob, D2). Every chest here is a
-  // non-boss chest. The engine opens every chest; that a human could leave one
-  // closed to avoid the curse is a recorded gap (Rob, D3).
+  // the card-reward stream; this is the floor's card stream, which a treasure
+  // floor never otherwise draws from (Rob, D2). Every chest here is a non-boss
+  // chest. The engine opens every chest; that a human could leave one closed
+  // to avoid the curse is a recorded gap (Rob, D3).
   if (has_relic(RelicId::CursedKey)) {
-    std::mt19937 curse_rng = make_stream(run_seed, RngStream::CardReward,
-                                         static_cast<uint32_t>(floor));
-    add_card(Card{draw_from(CURSE_POOL, curse_rng)});
+    add_card(Card{draw_from(CURSE_POOL, card_rng_for_floor())});
   }
 
   // The RELIC stream, not the treasure stream — §4 and RngStream's own comment
@@ -1507,7 +1554,7 @@ int RunState::removal_price() const {
   // Card. The wiki is explicit the other way — "Price-reduction effects will
   // not affect the price of card removals if the player possesses Smiling Mask.
   // It will always set the price of the card removal service to 50 Gold even if
-  // its price would otherwise be lower." Per CLAUDE.md's rule 2 corollary the
+  // its price would otherwise be lower." Per CLAUDE.md's parity corollary the
   // wiki is the check, so the wiki's reading is what ships. Logged in
   // v2-spec.md §15 as a live disagreement rather than a settled fact.
   if (has_relic(RelicId::SmilingMask)) return kSmilingMaskRemovalPrice;
@@ -1519,10 +1566,12 @@ int RunState::removal_price() const {
                           kRemovePriceIncrease * shop_remove_count);
 }
 
-// Cauldron's reward screen sits over the shop: until it is closed, nothing on
-// the shelves can be bought and the shop cannot be left (§6.2).
+// Cauldron's and Orrery's reward screens sit over the shop: until they are
+// closed, nothing on the shelves can be bought and the shop cannot be left
+// (potion-effects.md §6.2, relic-effects.md §6.31).
 bool RunState::shop_is_covered() const {
-  return phase == Phase::Shop && !pending_potion_rewards.empty();
+  return phase == Phase::Shop &&
+         (!pending_potion_rewards.empty() || !card_reward.empty());
 }
 
 void RunState::buy_relic(int index) {
@@ -2015,14 +2064,12 @@ void RunState::end_combat() {
       }
     }
 
-    // Prayer Wheel: normal enemies drop an ADDITIONAL card reward — a second
-    // screen, and explicitly not on elites or bosses.
-    const int extra_card_rewards =
-        pending_extra_card_rewards +
-        (combat_source == RewardSource::Monster &&
-                 has_relic(RelicId::PrayerWheel)
-             ? 1
-             : 0);
+    // Prayer Wheel: normal enemies drop an ADDITIONAL card reward, and
+    // explicitly not on elites or bosses (setupItemReward's instanceof checks).
+    const int extra_card_rewards = combat_source == RewardSource::Monster &&
+                                           has_relic(RelicId::PrayerWheel)
+                                       ? 1
+                                       : 0;
 
     // Counted the same when smoked: StS rolls the potion before it opens the
     // screen that turns out to show nothing. A dead thief's gold is on the
@@ -2045,8 +2092,12 @@ void RunState::end_combat() {
       return;
     }
 
-    pending_extra_card_rewards = extra_card_rewards;
+    // Every card reward is rolled now, as setupItemReward rolls them all when
+    // the screen opens, so the queue holds what a human can see (§6.31).
     generate_card_reward(combat_source);
+    for (int i = 0; i < extra_card_rewards; ++i) {
+      queue_card_reward(roll_card_reward(combat_source));
+    }
 
     // Collected last, so nothing above could read them.
     for (RelicId id : elite_relics) obtain_relic(id);
@@ -2110,11 +2161,12 @@ CardRarity RunState::roll_card_rarity(std::mt19937& rng, RewardSource source) {
   return rarity;
 }
 
-void RunState::generate_card_reward(RewardSource source) {
-  card_reward.clear();
+std::vector<Card> RunState::roll_card_reward(RewardSource source) {
+  std::vector<Card> reward;
 
-  std::mt19937 rng = make_stream(run_seed, RngStream::CardReward,
-                                 static_cast<uint32_t>(floor));
+  // The floor's generator, continued: a second reward on the floor draws after
+  // the first, as StS's cardRng does (task #66).
+  std::mt19937& rng = card_rng_for_floor();
 
   // Question Card adds an option, Busted Crown removes two, and they STACK —
   // holding both gives 3 + 1 - 2 = 2, which the wiki confirms. Floored at zero
@@ -2128,10 +2180,11 @@ void RunState::generate_card_reward(RewardSource source) {
 
   for (int i = 0; i < size; ++i) {
     const CardRarity rarity = roll_card_rarity(rng, source);
-    // Prismatic Shard widens the pool, never the rarity odds. Every reward
-    // screen reaches this one function — the combat reward, Dream Catcher's
-    // rest-site reward and Prayer Wheel's second screen — so the relic applies
-    // to all three the way StS's check inside getRewardCards does.
+    // Prismatic Shard widens the pool, never the rarity odds. Every card
+    // reward reaches this one function — the combat reward, Prayer Wheel's
+    // second, Dream Catcher's, Orrery's five and Cauldron's hidden roll — so
+    // the relic applies to all of them the way StS's check inside
+    // getRewardCards does.
     const std::vector<CardId> pool =
         reward_pool(rarity, has_relic(RelicId::PrismaticShard));
 
@@ -2142,7 +2195,7 @@ void RunState::generate_card_reward(RewardSource source) {
     std::vector<CardId> candidates;
     for (CardId id : pool) {
       bool already_offered = false;
-      for (const Card& offered : card_reward) {
+      for (const Card& offered : reward) {
         if (offered.card_id == id) already_offered = true;
       }
       if (!already_offered) candidates.push_back(id);
@@ -2151,7 +2204,7 @@ void RunState::generate_card_reward(RewardSource source) {
         0, candidates.size() - 1)(rng)];
 
     // Not in the master deck yet, so no uid: it is an offer, not a possession.
-    card_reward.push_back(Card{chosen});
+    reward.push_back(Card{chosen});
   }
 
   // The Eggs preview every offer, so the screen shows what will be received
@@ -2161,7 +2214,21 @@ void RunState::generate_card_reward(RewardSource source) {
   // Upgrading inside the loop would break the distinctness filter above, which
   // compares offered ids against unupgraded pool ids: an offered Bash+ no longer
   // matches Bash, and the same card could be offered twice.
-  for (Card& offer : card_reward) apply_egg_upgrades(offer);
+  for (Card& offer : reward) apply_egg_upgrades(offer);
+  return reward;
+}
+
+void RunState::generate_card_reward(RewardSource source) {
+  card_reward = roll_card_reward(source);
+}
+
+void RunState::queue_card_reward(std::vector<Card> reward) {
+  if (reward.empty()) return;
+  if (card_reward.empty()) {
+    card_reward = std::move(reward);
+  } else {
+    queued_card_rewards.push_back(std::move(reward));
+  }
 }
 
 void RunState::take_card_reward(int index) {
@@ -2189,15 +2256,17 @@ void RunState::skip_card_reward() {
   if (has_pending_deck_choice()) return;
   card_reward.clear();
 
-  // Prayer Wheel's extra reward is a SECOND SCREEN, not more cards on the first
-  // — the wiki is explicit ("otherwise functionally identical to a normal card
-  // reward"). So taking or skipping one reward rolls the next instead of
-  // leaving the room, and only the last one exits.
-  if (pending_extra_card_rewards > 0) {
-    --pending_extra_card_rewards;
-    generate_card_reward(combat_source);
+  // Prayer Wheel's extra reward is a separate reward, not more cards on the
+  // first — the wiki is explicit ("otherwise functionally identical to a
+  // normal card reward") — and so is each of Orrery's. All were rolled when the
+  // screen opened; resolving one brings the next up, in roll order (§6.31 O3).
+  if (!queued_card_rewards.empty()) {
+    card_reward = std::move(queued_card_rewards.front());
+    queued_card_rewards.erase(queued_card_rewards.begin());
     return;
   }
+  // Orrery's screen sits over the shop; closing it leaves the player there.
+  if (phase == Phase::Shop) return;
   leave_room();
 }
 
@@ -2687,7 +2756,8 @@ void RunState::apply_event_deck_change(DeckChoicePurpose purpose,
         remove_card_from_deck(index);
         break;
       case DeckChoicePurpose::Bottle:
-        break;  // a relic's purpose; no event opens one
+      case DeckChoicePurpose::Duplicate:
+        break;  // relics' purposes; no event opens one
     }
   }
 }
@@ -3095,8 +3165,7 @@ std::vector<CardId> RunState::match_and_keep_board() {
   // Shard does not widen them; getCurse is CURSE_POOL; the start card is Bash.
   // StS draws the colorless card on shuffleRng and the rest on cardRng; the
   // engine's cards use the floor's card stream (E3).
-  std::mt19937 rng = make_stream(run_seed, RngStream::CardReward,
-                                 static_cast<uint32_t>(floor));
+  std::mt19937& rng = card_rng_for_floor();
   std::vector<CardId> board;
   board.push_back(draw_from(IRONCLAD_RARE_POOL, rng));
   board.push_back(draw_from(IRONCLAD_UNCOMMON_POOL, rng));

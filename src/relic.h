@@ -219,6 +219,11 @@ inline constexpr int kCauldronPotions = 5;
 inline constexpr int kEmptyCageCards = 2;
 inline constexpr int kAstrolabeCards = 3;
 
+// Orrery's card rewards (relic-effects.md §6.31): onEquip adds four, and the
+// reward screen's setupItemReward adds the fifth, as a shop is not an event,
+// treasure or rest room. wiki.gg: "choose and add 5 cards".
+inline constexpr int kOrreryCardRewards = 5;
+
 // Snecko Eye: draw this many more cards every turn, the opening hand included
 // (onEquip, `masterHandSize += 2`) — and Confusion, whose roll on each drawn
 // card is 0 to kConfusionMaxCost inclusive (`cardRandomRng.random(3)`).
