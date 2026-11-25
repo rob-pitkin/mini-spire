@@ -114,8 +114,10 @@ uv pip install -e ".[dev]"        # engine + TUI + training + dev extras
 uv run python -c "import minispire"
 ```
 
-The C++ extension builds automatically via scikit-build-core on install. After
-changing C++ sources, re-run `uv pip install -e .` to rebuild.
+The C++ extension builds automatically via scikit-build-core on install.
+`uv run` rebuilds it after a change to the C++ sources. Anything that runs
+outside `uv run` needs `uv pip install -e .` first; the Python tests refuse to
+run against an extension older than its sources.
 
 ## Quickstart
 

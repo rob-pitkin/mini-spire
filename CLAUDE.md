@@ -510,9 +510,19 @@ only, so training does not pull a rendering stack. `minispire.render.require_tui
 turns a missing extra into an instruction rather than an ImportError.
 
 Editable install caveat: with scikit-build-core, the C++ extension is built
-once and cached, and `uv run pytest` does **not** pick up C++ changes. After
-touching `src/`, run `uv pip install -e .` before trusting any Python result;
-stale-extension results have been reported as verification before.
+once and kept. Stale-extension results have been reported as verification
+before, so two things now stop them (#13):
+
+- `[tool.uv] cache-keys` in `pyproject.toml` make `uv run` reinstall the
+  project, rebuilding the extension (about 20s), when a file in `src/`,
+  `bindings/`, `CMakeLists.txt` or `pyproject.toml` changes. Without them uv
+  checked only `pyproject.toml` and the `src` directory's own timestamp, which
+  changes when a file is added or removed and not when one is edited.
+- `python/tests/conftest.py` fails the pytest run (exit code 4) if the
+  extension is older than any file in `src/`, `bindings/` or
+  `CMakeLists.txt`. This catches runs that skip uv's sync: `.venv/bin/pytest`,
+  `uv run --no-sync`, editor test runners. Its fix is `uv pip install -e .`.
+
 `editable.rebuild=true` does not work here: alone it errors ("requires
 build-dir"), and with `--config-settings=build-dir=_skbuild/{wheel_tag}` it
 installs but never rebuilds (checked by `_core*.so` mtimes after touching a

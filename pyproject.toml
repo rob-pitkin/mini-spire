@@ -96,6 +96,19 @@ wheel.packages = ["python/minispire"]
 # cmake.targets -> build.targets.)
 build.targets = ["_core"]
 
+[tool.uv]
+# `uv run` reinstalls the project, rebuilding the C++ extension, when one of
+# these files changes. uv's default keys are pyproject.toml and the src
+# directory's own timestamp, which an edit to a file inside it does not change,
+# so the tests ran a stale extension (#13). python/tests/conftest.py catches
+# runs that skip uv's sync.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "CMakeLists.txt" },
+    { file = "src/**/*" },
+    { file = "bindings/**/*" },
+]
+
 [tool.pytest.ini_options]
 # The `analysis/` package lives at the repo root (not in the installed
 # wheel — it's research tooling, not part of the shipped package). Add the
