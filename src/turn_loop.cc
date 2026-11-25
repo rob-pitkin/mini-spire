@@ -199,11 +199,15 @@ void handle_play_card(CombatState& state, CardId card_id, int target,
   if (ctx_play.take_from_hand) {
     played = state.current_hand[hand_idx];
     state.current_hand.erase(state.current_hand.begin() + hand_idx);
-    // Forethought's freeToPlayOnce is spent here, on the copy that leaves the
-    // hand. The turn layer is reset by the pile it lands in (move_to_discard /
-    // move_to_exhaust), which is StS's Soul -> clearPowers.
-    played.free_once = false;
   }
+  // Forethought's freeToPlayOnce is spent by every play, from the hand or the
+  // card queue: StS clears it in UseCardAction.update, which runs for both
+  // (relic-effects.md §6.27). Anger's copy and the replays are made before
+  // that clear, so they read `free_at_use`. The turn layer is reset by the
+  // pile the card lands in (move_to_discard / move_to_exhaust), which is StS's
+  // Soul -> clearPowers.
+  const bool free_at_use = played.free_once;
+  played.free_once = false;
 
   // The set of enemy slots this card resolves against.
   std::vector<int> target_slots;
@@ -494,10 +498,12 @@ void handle_play_card(CombatState& state, CardId card_id, int target,
       a.kind = ActionKind::AddCardToPile;
       a.amount = static_cast<int>(data.generated_pile);
       if (data.generates_self_copy) {
-        // Anger: the copy inherits this instance's state.
-        a.card = card_id;
-        a.card_bonus_damage = played.bonus_damage;
-        a.card_upgrades = played.upgrades;
+        // Anger: makeStatEquivalentCopy, made in use() before UseCardAction
+        // clears freeToPlayOnce, so the copy carries every cost layer as the
+        // card was played (§6.27). The discard resets its turn layer.
+        Card copy = played;
+        copy.free_once = free_at_use;
+        a.carry(copy);
       } else {
         a.card = data.generated_card;
       }
@@ -767,6 +773,11 @@ void handle_play_card(CombatState& state, CardId card_id, int target,
     // limbo sharing the original's uuid while Rampage's ModifyDamageAction
     // runs, which reaches every instance with that uuid, so a replayed Rampage
     // plays at 13, not 8. `played` has already grown above; card_id has not.
+    //
+    // It carries the cost layers too, freeToPlayOnce as it was before this
+    // play spent it (§6.27): StS makes it with makeSameInstanceOf in
+    // UseCardAction's constructor, before update() clears the flag. A replay
+    // is free and enters no pile, so this shows only in an Anger copy it makes.
     const int lineage = replays > 0 ? ++state.replay_lineage : 0;
     const OriginPile origin =
         !has_pile_move ? OriginPile::None
@@ -774,7 +785,8 @@ void handle_play_card(CombatState& state, CardId card_id, int target,
                                                     : OriginPile::Discard;
     for (int i = 0; i < replays; ++i) {
       QueuedPlay copy;
-      copy.instance = Card{played.card_id, played.bonus_damage, played.upgrades};
+      copy.instance = played;
+      copy.instance.free_once = free_at_use;
       copy.target = target;
       copy.replay = true;
       copy.x = x;  // the first play's RAW X — the replay adds Chemical X
@@ -1747,6 +1759,7 @@ void resolve_end_of_turn_card(CombatState& state, const QueuedPlay& p) {
   }
   Action move{ActionKind::DiscardCard};
   move.carry(p.instance);
+  move.card_free_once = false;  // UseCardAction.update spends it (§6.27)
   q.push_back(move);
   drain(state, q, ctx);
   process_deaths(state, ctx);
@@ -1790,6 +1803,9 @@ void resolve_queued_play(CombatState& state, const QueuedPlay& p) {
     Action move;
     move.kind = exhausts ? ActionKind::ExhaustCard : ActionKind::DiscardCard;
     move.carry(p.instance);
+    // That UseCardAction still clears freeToPlayOnce, which it does whether
+    // or not dontTriggerOnUseCard is set (§6.27).
+    move.card_free_once = false;
     q.push_back(move);
     drain(state, q, ctx);
     process_deaths(state, ctx);  // Charon's Ashes can kill

@@ -311,8 +311,10 @@ Toolbox, and update `relic-effects.md` §7.
   discount expired with the turn*. The fix adds the override to the carried
   state and introduces `Action::carry(const Card&)`, so the next field added to
   `Card` is picked up by all eight call sites instead of three of them.
-  **Anger's self-copy and Double Tap's replay deliberately do NOT carry it**:
-  both make a fresh copy in StS, which does not inherit a discount.
+  This batch also said Anger's self-copy and Double Tap's replay deliberately
+  do not carry it, because StS makes a fresh copy that inherits no discount.
+  **That was wrong** (task #32): both are `makeStatEquivalentCopy`, which
+  copies all three cost layers. relic-effects.md §6.27 has the rule.
 - **Madness' eligibility is two-tier and the tiers are not interchangeable.**
   Normally it targets a card whose CURRENT cost is above 0; only if every card
   is already discounted does it fall back to one whose PRINTED cost is above 0.

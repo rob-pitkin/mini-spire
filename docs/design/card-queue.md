@@ -139,8 +139,9 @@ that uuid (`GetAllInBattleInstances`: every pile and limbo):
 - with Double Tap and Duplication, the second replay takes both earlier
   growths: it plays at 18, and the original ends at 23.
 
-The engine has no uuid. A replay is built from the grown copy, and it carries a
-lineage number shared with its siblings, plus the original's identity (id,
+The engine has no uuid. A replay is built from the grown copy, cost layers
+included (relic-effects.md §6.27), and it carries a lineage number shared with
+its siblings, plus the original's identity (id,
 bonus, upgrades) and the pile it went to. When a replay grows, it grows one copy
 of that identity, looking in that pile first and then the others in case a
 reshuffle moved it. It also grows every queued sibling. Identical copies are

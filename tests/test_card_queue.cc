@@ -360,5 +360,113 @@ TEST(CardQueue, AQueuedCardsChoicePausesTheRestUntilAnswered) {
   EXPECT_EQ(clone.character.current_block, s.character.current_block);
 }
 
+// ------------------------- Copies of a card in play (#32, relic-effects §6.27)
+//
+// Anger's copy (makeStatEquivalentCopy) and a Double Tap or Duplication replay
+// (makeSameInstanceOf) carry all three cost layers, and are made before
+// UseCardAction.update clears freeToPlayOnce. That clear runs for every card a
+// UseCardAction moves, from the hand or the card queue. Anger's printed cost
+// is 0, so every layer here is one Snecko Eye's roll could leave.
+
+TEST(CardQueue, AngersCopyKeepsTheCombatCostAndLosesTheTurnCost) {
+  // Rolled to 3, then Enlightenment set the turn cost to 1. The copy is made
+  // with both layers and the discard resets the turn layer, as it does the
+  // original's. A fresh copy would cost Anger's printed 0.
+  CombatState s = one_enemy_fight();
+  Card anger{CardId::Anger};
+  set_combat_cost(anger, 3);
+  set_turn_cost(anger, 1);
+  s.current_hand = {anger};
+
+  ASSERT_TRUE(apply_action(s, card_action(CardId::Anger, 0, /*cost_column=*/1)));
+
+  ASSERT_EQ(count_of(s.discard_pile, CardId::Anger), 2);
+  for (const Card& c : s.discard_pile) {
+    EXPECT_EQ(c.combat_cost, 3);
+    EXPECT_EQ(c.turn_cost, kNoCostOverride);
+  }
+}
+
+TEST(CardQueue, ADoubleTappedAngerLeavesTwoCopiesAtItsCost) {
+  // The replay is made from the card as played, so the Anger copy it makes
+  // costs 3 too. With a fresh replay, one of the three would cost 0.
+  CombatState s = one_enemy_fight();
+  s.character.powers[Power::DoubleTap] = 1;
+  Card anger{CardId::Anger};
+  set_combat_cost(anger, 3);
+  s.current_hand = {anger};
+
+  ASSERT_TRUE(apply_action(s, card_action(CardId::Anger, 0, /*cost_column=*/3)));
+
+  EXPECT_EQ(s.enemies[0].hp, 100 - 6 - 6);
+  ASSERT_EQ(count_of(s.discard_pile, CardId::Anger), 3)
+      << "the original and two copies";
+  for (const Card& c : s.discard_pile) EXPECT_EQ(c.combat_cost, 3);
+}
+
+TEST(CardQueue, ATakenAngerSpendsItsFreePlayAndItsCopiesKeepIt) {
+  // Rolled to 2, then Forethought put it under the draw pile, free once. Havoc
+  // plays it without drawing it, so no roll clears the flag. The play spends
+  // it on the original, which Havoc exhausts; both copies, the original's and
+  // the Double Tap replay's, were made before that and are still free.
+  CombatState s = one_enemy_fight();
+  s.character.powers[Power::DoubleTap] = 1;
+  Card anger{CardId::Anger};
+  set_combat_cost(anger, 2);
+  anger.free_once = true;
+  s.draw_pile = {anger};
+  s.current_hand = cards({CardId::Havoc});
+
+  ASSERT_TRUE(apply_action(s, card_action(CardId::Havoc)));
+
+  EXPECT_EQ(s.enemies[0].hp, 100 - 6 - 6);
+  ASSERT_EQ(s.exhaust_pile.size(), 1u);
+  EXPECT_EQ(s.exhaust_pile[0].card_id, CardId::Anger);
+  EXPECT_FALSE(s.exhaust_pile[0].free_once) << "the play spent it";
+  EXPECT_EQ(s.exhaust_pile[0].combat_cost, 2);
+  ASSERT_EQ(count_of(s.discard_pile, CardId::Anger), 2);
+  for (const Card& c : s.discard_pile) {
+    if (c.card_id != CardId::Anger) continue;
+    EXPECT_TRUE(c.free_once);
+    EXPECT_EQ(c.combat_cost, 2);
+  }
+}
+
+TEST(CardQueue, ATakenCardThatCannotBePlayedStillSpendsItsFreePlay) {
+  // Entangled, the Strike Havoc takes cannot be played, and its UseCardAction
+  // only exhausts it. That action clears freeToPlayOnce all the same, so an
+  // Exhume does not bring it back free.
+  CombatState s = one_enemy_fight();
+  s.character.debuffs[Debuff::Entangle] = 1;
+  Card strike{CardId::Strike};
+  strike.free_once = true;
+  s.draw_pile = {strike};
+  s.current_hand = cards({CardId::Havoc});
+
+  ASSERT_TRUE(apply_action(s, card_action(CardId::Havoc)));
+
+  EXPECT_EQ(s.enemies[0].hp, 100) << "the Strike was not played";
+  ASSERT_EQ(s.exhaust_pile.size(), 1u);
+  EXPECT_EQ(s.exhaust_pile[0].card_id, CardId::Strike);
+  EXPECT_FALSE(s.exhaust_pile[0].free_once);
+}
+
+TEST(CardQueue, AnEndOfTurnCardSpendsItsFreePlay) {
+  // No card reaches this today: Forethought marks only a card that costs more
+  // than 0, and every end-of-turn card is unplayable. The engine clears the
+  // flag anyway, as UseCardAction does for every card it moves.
+  CombatState s = one_enemy_fight();
+  Card burn{CardId::Burn};
+  burn.free_once = true;
+  s.current_hand = {burn};
+  // Enough to draw next turn without reshuffling the Burn back into hand.
+  s.draw_pile.assign(STARTING_HAND_SIZE, Card{CardId::Defend});
+
+  end_turn_safely(s);
+
+  ASSERT_EQ(count_of(s.discard_pile, CardId::Burn), 1);
+  for (const Card& c : s.discard_pile) EXPECT_FALSE(c.free_once);
+}
+
 }  // namespace
 }  // namespace minispire

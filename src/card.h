@@ -401,9 +401,10 @@ enum class CardTarget {
 inline constexpr int kXCost = -2;
 
 // The highest cost any card can show: Blood for Blood's printed 4, read from
-// the database (Card.MaxPrintedCostIsBloodForBloods pins it). Nothing in StS
-// raises a cost above its printed value — Confusion rolls at most 3, every
-// other effect lowers — so this bounds the observation's cost planes.
+// the database (Card.MaxPrintedCostIsBloodForBloods pins it). No effect sets a
+// cost above 4: Confusion and Snecko Oil can raise a card above its printed
+// cost but roll at most 3, and every other writer sets a cost at or below the
+// printed one. So this bounds the observation's cost planes.
 inline constexpr int kMaxCardCost = 4;
 
 // ---------------------------------------------------------------------------
@@ -564,8 +565,10 @@ struct Card {
   //   turn_cost   — StS `costForTurn`. Unset = follows combat_cost. Cleared at
   //                 end of turn and whenever the card enters the draw, discard
   //                 or exhaust pile.
-  //   free_once   — StS `freeToPlayOnce`: the next play costs 0. Cleared when
-  //                 played.
+  //   free_once   — StS `freeToPlayOnce`: the next play costs 0. Cleared by
+  //                 every play, from the hand or the card queue.
+  //
+  // A copy of a card in play (Anger's, a Double Tap replay) carries all three.
   //
   // Read through effective cost in query.cc, never directly: Corruption and
   // X-cost sit above all three. Combat-scoped — piles are discarded at the end

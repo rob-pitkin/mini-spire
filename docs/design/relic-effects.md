@@ -1523,7 +1523,7 @@ rebuilt to StS's, in two commits: the layers first, Snecko second.
 |---|---|---|
 | `combat_cost` | `cost` | never within a fight |
 | `turn_cost` | `costForTurn` | end of turn; and on entering the draw, discard or exhaust pile (`Soul` → `clearPowers` → `resetAttributes`, and `ExhaustCardEffect`) |
-| `free_once` | `freeToPlayOnce` | when played; Confusion clears it on draw |
+| `free_once` | `freeToPlayOnce` | by every `UseCardAction`: a play from the hand or the card queue, and a queued card moved without being played (#32); Confusion clears it on draw |
 
 `kNoCostOverride` on either cost layer means "follows the layer below" — an
 unset `turn_cost` is `costForTurn == cost`, an unset `combat_cost` is the
@@ -1543,6 +1543,43 @@ costs 0, which is what StS's draw-time `setCostForTurn(-9)` produces) →
 | Forethought | `freeToPlayOnce = true` | once |
 | Blood for Blood | `updateCost(-1)` per HP loss, over hand, draw and discard; a copy made mid-combat starts reduced (`makeCopy`) | combat (turn shifted with it) |
 | Confusion (Snecko, commit 2) | `cost = costForTurn = roll` | combat |
+
+**A copy of a card in play inherits all three layers (task #32, Rob
+2026-11-25).** StS
+makes these copies with `makeStatEquivalentCopy`, which sets `cost`,
+`costForTurn` and `freeToPlayOnce` from the original (`AbstractCard.java`
+810–834); `makeSameInstanceOf` is the same call plus the uuid. Of their
+callers (GitHub code search: 51 files and 11), four effects in our pool copy a
+card that is in play. Anger's copy and the two replays are made while the
+played card still has its `freeToPlayOnce`, before `UseCardAction.update`
+clears it:
+
+| copy | made in | engine before #32 |
+|---|---|---|
+| Anger's self-copy | `Anger.use()`, via `MakeTempCardInDiscardAction` | id, upgrades, bonus only |
+| Double Tap / Duplication replay | `onUseCard`, called from `UseCardAction`'s constructor | id, upgrades, bonus only |
+| Dual Wield's copies | `DualWieldAction`, from a card in hand | all three layers already |
+
+Anger's copy then enters the discard pile, and the layers table's `turn_cost`
+row applies: its
+`ShowCardAndAddToDiscardEffect` ends in a Soul, so `clearPowers` resets the
+turn layer on arrival, as it does for every played card. The combat layer and
+`free_once` survive. A replay enters no pile and is free, so its layers show
+only through what it makes, which is Anger's copy. So under Snecko Eye, an
+Anger rolled to 3 leaves a copy that costs 3 until the copy is drawn and
+rolled again; with Double Tap it leaves two.
+
+`free_once` is spent on every played card, not only one played from the hand.
+StS clears it in `UseCardAction.update`, whether or not `dontTriggerOnUseCard`
+is set, so the clear also runs for a card Havoc, Mayhem or Distilled Chaos
+plays, for one of theirs that cannot be played and is only moved, for a
+replay, and for an end-of-turn card. The engine cleared it only when a card
+left the hand, so a Forethought'd card that Havoc played, or took and could not
+play, reached its pile still free, and Exhume could return it free. It is now
+cleared on all of those paths. No end-of-turn card can carry the flag today,
+because Forethought marks only a card that costs more than 0 and every
+end-of-turn card is unplayable. The engine clears it there too, so the rule has
+no exception.
 
 **Behaviour changes, all toward StS:**
 
@@ -1577,8 +1614,12 @@ before the opening draw); the roll on every card that reaches the hand, from
 `card_rng`, skipping X-cost and unplayable cards. **The observation's
 "free this turn" plane becomes five planes — hand copies at effective cost 0,
 1, 2, 3, 4** (Rob). Four is the highest printed cost in the pool (Blood for
-Blood, read from the database) and nothing raises a cost above its printed
-value, which a test pins. X-cost and unplayable cards appear in no cost plane:
+Blood, read from the database; `Card.MaxPrintedCostIsBloodForBloods` pins it),
+and no effect sets a cost above 4. Confusion and Snecko Oil can raise a card
+above its printed cost (a 0-cost card can roll 3), but they roll at most 3, and
+every other writer sets a cost at or below the printed one. This sentence used
+to say that nothing raises a cost above its printed value, which Confusion
+contradicts. X-cost and unplayable cards appear in no cost plane:
 their cost never changes, so their CardId already says it.
 
 ### 6.28 Snecko Eye
