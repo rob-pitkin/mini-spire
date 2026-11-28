@@ -586,7 +586,11 @@ included. Only then, in `update`, a reward screen offers a Common, an Uncommon
 and a Rare relic from `returnRandomScreenlessRelic`, which redraws Bottled Flame,
 Bottled Lightning, Bottled Tornado and Whetstone. Because the curse comes
 first, an Omamori or Darkstone Periapt among the three relics does not act on
-it (both wiki pages say so).
+it (both wiki pages say so). That reward screen is `combatRewardScreen.open()`,
+whose `setupItemReward` rolls a card reward before `update` clears it for the
+relics: a hidden roll at the room's odds that moves the rarity counter. Found
+and built with Neow, the one room that hands out Calling Bell in Act 1
+(`neow.md` §2.3, 2026-11-27).
 
 **Cursed Key** (`onChestOpen`, non-boss chests only): `AbstractChest.open` fires
 every relic's `onChestOpen` before the chest rolls its gold and adds its relic.
@@ -614,6 +618,8 @@ the chest gets no curse.
 - `CURSE_POOL` holds exactly `getCurse`'s ten curses.
 - Calling Bell and Cursed Key are boss relics. No boss relic can be obtained in
   an Act 1 run until Neow exists (`relic-effects.md` §6.2), so both are latent.
+  (Neow shipped 2026-11-27, `neow.md`: both are reachable from its boss
+  blessing. Cursed Key's open-or-skip chest decision is task #55.)
   Omamori and Darkstone Periapt can be obtained today, but no curse reaches a
   deck in a run yet, so they have nothing to act on.
 

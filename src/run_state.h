@@ -12,6 +12,7 @@
 #include "event.h"
 #include "map.h"
 #include "run_rng.h"
+#include "neow.h"
 #include "turn_loop.h"  // IRONCLAD_MAX_HP, start_combat, starter_deck
 
 namespace minispire {
@@ -253,6 +254,14 @@ struct PendingDeckChoice {
   // and Store list getGroupWithoutBottledCards, so no bottled card is offered,
   // and its transforms do not upgrade (transformCard(c, false, miscRng)).
   std::optional<EventId> event;
+  // Neow opened it (neow.md §5): getPurgeableCards or getUpgradableCards, as
+  // a relic's, and transforms that do not upgrade, on Neow's generator.
+  bool neow = false;
+  // The cards the grid listed when it opened, by uid, when that is fixed.
+  // StS opens a grid select on a group computed then, so a card obtained
+  // while it is open is in the deck and not on the grid: Neow's curse, which
+  // arrives after Transform two opens. Unset means "the deck as it is now".
+  std::optional<std::vector<int>> eligible_uids;
 };
 
 // A deck card's rarity as StS's CardRarity has it, which Bonfire Spirits pays
@@ -432,6 +441,17 @@ struct RunState {
 
   EventState event;
 
+  // --- Neow (docs/design/neow.md) ---
+
+  // The four blessings on offer, rolled by start() in slot order. Emptied when
+  // one is chosen, so it is empty everywhere but the Neow screen itself.
+  std::vector<NeowBlessing> neow_blessings;
+
+  // NeowEvent.rng (RngStream::Neow): the blessings, Neow's card rewards, its
+  // rare card and its transforms. Kept, because a transform draws when its
+  // deck choice resolves, after the blessing was chosen.
+  std::mt19937 neow_rng;
+
   // What an event put on its room's reward list before starting a fight
   // (events.md §4.6): one gold reward, merged as addGoldToRewards merges, and
   // relics. end_combat pays them with the fight's own rewards, and clears them.
@@ -574,8 +594,9 @@ struct RunState {
   // resolved here, on entry (§4.1) — which is the only moment its contents are
   // decided.
   //
-  // Ignores a column that is not in available_paths(); the action mask is what
-  // should have prevented it.
+  // Ignores a column that is not in available_paths(), and any move outside
+  // Phase::Map: a run cannot walk past Neow (neow.md §5). The action mask is
+  // what should have prevented either.
   void choose_path(int column);
 
   // Directly starts a fight on the current floor. Used by choose_path, and by
@@ -1033,6 +1054,43 @@ struct RunState {
   // Spirits, or stored by Note For Yourself.
   void apply_event_deck_change(DeckChoicePurpose purpose,
                                const std::vector<int>& uids);
+
+  // --- Neow (docs/design/neow.md) ---
+
+  // NeowReward.activate for the blessing offering `bonus`: its drawback, then
+  // the bonus, then the curse if that was the drawback. Neow ends at once, or
+  // when the last screen the blessing opened closes. Refused outside
+  // Phase::Neow, for a bonus not on offer, and once one has been chosen.
+  bool choose_neow_blessing(NeowBonus bonus);
+
+  // NeowReward.getRewardCards: three distinct class cards. Each rarity is
+  // uncommon at 33% (randomBoolean(0.33f)), else common, and every one is
+  // rare when `rare_only` (the roll is still drawn). Neow's generator for all
+  // of it; the rarity counter is not read or moved, and nothing previews the
+  // cards (StS calls no onPreviewObtainCard here).
+  std::vector<Card> roll_neow_card_reward(bool rare_only);
+
+  // getColorlessRewardCards: three distinct colorless cards, uncommon (a
+  // common roll is promoted) or, when `rare_only`, rare. The rarity roll on
+  // Neow's generator, the card on the floor's card stream (cardRng).
+  std::vector<Card> roll_neow_colorless_reward(bool rare_only);
+
+  // Opens Neow's grid select of `picks` cards: getPurgeableCards for Remove
+  // and Transform, getUpgradableCards for Upgrade, fixed as the deck stands
+  // now (PendingDeckChoice::eligible_uids). False, and nothing queued, when no
+  // card is eligible.
+  bool queue_neow_deck_choice(DeckChoicePurpose purpose, int picks);
+
+  // The end of Neow's deck choice: the picked cards removed, upgraded, or
+  // transformed without an upgrade on Neow's generator
+  // (transformCard(c, false, NeowEvent.rng)).
+  void apply_neow_deck_change(DeckChoicePurpose purpose,
+                              const std::vector<int>& uids);
+
+  // loseRelic: takes `id` off the run, and false if it was not held. Neow's
+  // boss blessing is the only caller in Act 1, on the starter relic, which has
+  // no onUnequip.
+  bool lose_relic(RelicId id);
 
   // Wheel of Change's six results (`miscRng.random(0, 5)`), applied. Public so
   // each result is tested without depending on which one a draw lands.

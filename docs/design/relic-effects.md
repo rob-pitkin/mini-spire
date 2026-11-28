@@ -252,10 +252,11 @@ per §1.
 
 ---
 
-## 7. Status: 137 of 140 wired
+## 7. Status: 138 of 140 wired
 
-The 3 not wired, enumerated against the `RelicId` enum on 2026-11-25 (not
-estimated): Pantograph; Frozen Eye; Neow's Lament. Orrery and Dolly's Mirror
+The 2 not wired, enumerated against the `RelicId` enum on 2026-11-27 (not
+estimated): Pantograph; Frozen Eye. Neow's Lament shipped with Neow
+(`neow.md` §2.4, task #64). Orrery and Dolly's Mirror
 shipped with §6.31 (task #65). The table below groups them by blocker. Ssserpent Head, Face of Cleric
 and N'loth's Hungry Face shipped with events step 1 (`events.md` §10; task
 #17), the last two because Face Trader can give them. Spirit Poop and Warped
@@ -269,10 +270,11 @@ Colored Mushrooms: a Vulnerable player takes 25% more from NORMAL damage, not
 2026-10-18, task #51): its +1 energy sat in the energy-relic list, so the
 command below counted it, and its 6-card cap did not exist. The cap shipped
 with the curse work (`curse-effects.md` §3.3), so the count is now whole again.
-Tiny House is still counted with a half missing (its card reward). The Courier
-was counted the same way (found 2026-11-25, §6.32) until its restock shipped
-with §6.33 (task #67). Both were counted, because the command counts a relic
-whose id the code references.
+Tiny House was counted with a half missing (its card reward) until Neow made
+it reachable and the card reward shipped with it (`neow.md` §2.3, task #64).
+The Courier was counted the same way (found 2026-11-25, §6.32) until its
+restock shipped with §6.33 (task #67). Both were counted, because the command
+counts a relic whose id the code references.
 
 Counted from the source, not estimated — a relic counts as wired when its
 `RelicId` is referenced from code (not from the pool tables or a comment).
@@ -291,9 +293,9 @@ tree appears only on a comment line, so the discrepancy is not comment noise.
 One of the two counts used a different rule and neither recorded which, which is
 the whole argument for pinning the command here.
 
-The 3 remaining are not one backlog. **Two wait on engine pieces that have
-nothing to do with relics** (Neow, a boss encounter), and Frozen Eye is
-excluded by design. The struck rows below are blockers already
+The 2 remaining are not one backlog. **Pantograph waits on a boss
+encounter**, an engine piece that has nothing to do with relics, and Frozen Eye
+is excluded by design. The struck rows below are blockers already
 cleared:
 
 | blocker | relics waiting | note |
@@ -304,12 +306,12 @@ cleared:
 | ~~**Needs a shop choice screen**~~ | ~~Orrery, Dolly's Mirror~~ | ✅ **wired** (Rob, 2026-11-25, §6.31). Orrery: five card rewards over the shop at the shop's odds, on a queue shared with Prayer Wheel. Dolly's Mirror: a Duplicate deck choice over the whole deck. Both had been stocked by the shop and did nothing when bought. Building Orrery found task #66: the floor's card stream restarted on every draw, so Prayer Wheel's second reward mostly repeated the first |
 | ~~**Needs potion effects**~~ | ~~Cauldron~~ | ✅ **done** with potion step 6 (2026-10-18, `potion-effects.md` §6.2): five uniform potions onto a potion reward screen, and the hidden card reward StS rolls and removes. Cauldron moved here from the colorless row. ✅ **Toy Ornithopter and Sacred Bark wired** with potion step 1 (2026-10-05): `Hook::PotionDrunk` fires after a potion's effects, and Sacred Bark doubles `potion_potency`. |
 | ~~**Reachable, not wired**~~ | ~~Warped Tongs~~ | ✅ **wired** with events step 2 (Rob, 2026-11-07), since Ominous Forge's Rummage gives it. `atTurnStartPostDraw`, every turn: `UpgradeRandomCardAction`, one random card in hand that can be upgraded (not a Status) upgraded for the rest of combat. StS shuffles on `shuffleRng`, so the pick is on the combat stream, and nothing is drawn when no card qualifies. wiki.gg agrees |
-| **No events** | Neow's Lament, ~~Odd Mushroom~~, ~~Warped Tongs~~, ~~Spirit Poop~~, ~~Ssserpent Head~~ | Neow's Lament arrives with Neow. ✅ Odd Mushroom with step 4 (Mushrooms). ✅ Spirit Poop with step 2 (Bonfire Spirits). ✅ **Ssserpent Head wired** with events step 1 (2026-11-05): every `?` node pays 50, whatever it becomes (§6.18's note). Golden Idol, Gremlin Visage and Cultist Headpiece were referenced from code already |
+| ~~**No events**~~ | ~~Neow's Lament~~, ~~Odd Mushroom~~, ~~Warped Tongs~~, ~~Spirit Poop~~, ~~Ssserpent Head~~ | ✅ **Neow's Lament wired** with Neow (2026-11-27, `neow.md` §2.4): its next three combats start with every enemy at 1 HP. ✅ Odd Mushroom with step 4 (Mushrooms). ✅ Spirit Poop with step 2 (Bonfire Spirits). ✅ **Ssserpent Head wired** with events step 1 (2026-11-05): every `?` node pays 50, whatever it becomes (§6.18's note). Golden Idol, Gremlin Visage and Cultist Headpiece were referenced from code already |
 | ~~**Reachable, not wired**~~ | ~~Face of Cleric, N'loth's Hungry Face~~ | ✅ **wired** with events step 1 (Rob, 2026-11-07), since Face Trader gives them. Face of Cleric: `onVictory`, +1 Max HP through `GainMaxHp` on the combat-end hook, so its heal passes Magic Flower and a Smoke Bomb escape counts (`escape()` reaches `endBattle`). N'loth's Hungry Face: counter 1; `onChestOpenAfter` takes the FIRST relic on the chest's list (`removeOneRelicFromRewards`), which with Matryoshka is Matryoshka's, then it is spent. Nothing is drawn differently, so the chest's stream is unchanged |
 | **Excluded by design** | Frozen Eye | not in any pool: it reveals draw-pile order, which nothing can show (`v2-spec.md` §9). Missing from this table until the 2026-10-18 recount |
 | ~~**Hooks not yet wired**~~ | ~~Gremlin Horn (EnemyDeath), Hand Drill (BlockBroken), Sundial + The Abacus (Shuffle)~~ | ✅ **done** (§6.10). All three hooks now fire and all four relics are wired. **Toy Ornithopter + Sacred Bark** still wait on PotionDrunk, which needs potions to be drinkable — moved to the potions row. |
 | **No boss encounter** | Pantograph | heals only at the start of a boss fight |
-| **Needs a choice screen** | ~~Gambling Chip~~, ~~Empty Cage~~, ~~Astrolabe~~, ~~Pandora's Box~~, **Tiny House** — its card reward only | all pause for player input. ✅ **Empty Cage, Astrolabe and Pandora's Box wired** (2026-10-18, §6.30) on the run-layer deck choice with new Remove and Transform purposes; Pandora's Box turned out to need no choice at all. Calling Bell moved to the curse row. ✅ **Gambling Chip wired** with potion step 2 (2026-10-10): it is Gambler's Brew's discard-any-then-draw choice on turn 1's post-draw hook (`potion-effects.md` §5.7), and it left `v2-spec.md` §9's divergence table. Tiny House is the one relic that is half wired: its other four payouts shipped in §6.14, and its card reward did not (§6.14 explains why that half was missed). **A run-layer deck choice now exists** (§6.23, `pending_deck_choices`) — Empty Cage (remove 2) and Astrolabe (transform 3) need a new purpose on it, not a new mechanism |
+| ~~**Needs a choice screen**~~ | ~~Gambling Chip~~, ~~Empty Cage~~, ~~Astrolabe~~, ~~Pandora's Box~~, ~~Tiny House's card reward~~ | all pause for player input. ✅ **Tiny House's card reward** shipped with Neow (2026-11-27, `neow.md` §2.3): Neow's room rolls it at 3/37, and it waits on the card reward screen. ✅ **Empty Cage, Astrolabe and Pandora's Box wired** (2026-10-18, §6.30) on the run-layer deck choice with new Remove and Transform purposes; Pandora's Box turned out to need no choice at all. Calling Bell moved to the curse row. ✅ **Gambling Chip wired** with potion step 2 (2026-10-10): it is Gambler's Brew's discard-any-then-draw choice on turn 1's post-draw hook (`potion-effects.md` §5.7), and it left `v2-spec.md` §9's divergence table. Tiny House is the one relic that is half wired: its other four payouts shipped in §6.14, and its card reward did not (§6.14 explains why that half was missed). **A run-layer deck choice now exists** (§6.23, `pending_deck_choices`) — Empty Cage (remove 2) and Astrolabe (transform 3) need a new purpose on it, not a new mechanism |
 | ~~**Nothing blocking**~~ | **0** — ✅ **cleared.** The `~` this row once carried was drifting: it read ~20 and then ~18 by subtracting shipped relics from a figure nobody had recounted, and the enumeration was 17 the whole time. All 17 shipped: Juzu Bracelet and Tiny Chest in §6.18, the three Eggs in §6.19, Matryoshka and Ancient Tea Set in §6.20, Chemical X and Pocketwatch in §6.21, Dead Branch in §6.22, the three Bottled relics in §6.23, Singing Bowl and Wing Boots in §6.25, Unceasing Top in §6.26, Snecko Eye in §6.28 (on the cost layers of §6.27). Every remaining relic waits on another row | ⚠️ **the "~25" here was an undercount** (corrected 2026-09-20): classifying all 66 then-remaining against the blocker rows left ~42 with nothing blocking them. 6 shipped in §6.11, 5 in §6.12, and Maw Bank, Meal Ticket, Ceramic Fish, Old Coin and Tiny House in §6.14. The Bottled relics did need a card-selection screen at pickup, which §6.23 built; the Eggs did not (§6.19). **Magic Flower needs no funnel** — it is combat-only, and `heal_player` is already the single combat heal path (§6.14 retracts the earlier claim) |
 | ~~**Needs an HP-threshold detector**~~ | ~~Red Skull~~ | ✅ **done** (2026-10-18, §6.29): a bloodied flag kept by the HP write functions, the revive heal included, with the Strength change queued to resolve next |
 | ~~**Needs a death intercept**~~ | ~~Lizard Tail~~ | ✅ **done** with potion step 4 (2026-10-17, `potion-effects.md` §5.4): a fixed intercept beside Fairy in a Bottle, not a hook (Rob, U1) |
@@ -865,6 +867,12 @@ screen (§11 step 8), so Tiny House now appears in §7's "needs a choice screen"
 row as well. Ruled by Rob, 2026-09-21: keep the four, record the fifth. Its test
 pins the current partial behaviour, says so in the assertion, and must be
 inverted when the card reward lands.
+
+**Built 2026-11-27** with Neow (task #64, `neow.md` §2.3), which is the only
+place Act 1 hands out a boss relic. The card reward is rolled at Neow's room
+odds, 3/37 with the counter moved, and the test is inverted:
+`RunLayerRelics.TinyHousePaysGoldMaxHpAPotionAndACardReward` and
+`TinyHousesCardRewardIsAnEventOddsReward`.
 
 It does upgrade exactly ONE card: the two-card branch calls
 `bottledCardUpgradeCheck` on indices 0 and 1 but `upgrade()` on index 0 only.

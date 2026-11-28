@@ -437,12 +437,15 @@ TEST(ChoiceEncoding, TheV2LayoutIsTheSpecdOne) {
   EXPECT_EQ(kPurposeBlock, kRestOptionBlock + kRestOptionBlockSize);
   EXPECT_EQ(kTakeMaxHpAction, kPurposeBlock + kNumPurposes);
   EXPECT_EQ(kDeclineAction, kTakeMaxHpAction + 1);
+  // Appended after Decline (neow.md N2), so Decline kept its index.
+  EXPECT_EQ(kDeclineAction, 8612);
+  EXPECT_EQ(kNeowBlessingBlock, kDeclineAction + 1);
 
   // The published total. §6's table sums to this.
-  EXPECT_EQ(kTotalActions, 8613);
+  EXPECT_EQ(kTotalActions, 8632);
 }
 
-// The guard that makes the layout non-brittle. Every one of the 8,613 indices
+// The guard that makes the layout non-brittle. Every one of the 8,632 indices
 // decodes to a block, entity, target and cost column that encode back to
 // exactly that index, and blocks appear in layout order with no backtracking. A
 // table row whose size or stride drifts from its constant fails here at every
@@ -458,7 +461,7 @@ TEST(ChoiceEncoding, EveryActionRoundTripsThroughEncodeAndDecode) {
     previous = d.block;
   }
   EXPECT_EQ(decode_action(0).block, ActionBlock::Combat);
-  EXPECT_EQ(decode_action(kTotalActions - 1).block, ActionBlock::Decline);
+  EXPECT_EQ(decode_action(kTotalActions - 1).block, ActionBlock::NeowBlessing);
 }
 
 // The published landmarks decode to the blocks their names claim, and a card
@@ -469,6 +472,7 @@ TEST(ChoiceEncoding, LandmarksDecodeToTheirBlocks) {
   EXPECT_EQ(decode_action(kCardSelectBlock).block, ActionBlock::CardSelect);
   EXPECT_EQ(decode_action(kPotionUseBlock).block, ActionBlock::PotionUse);
   EXPECT_EQ(decode_action(kDeclineAction).block, ActionBlock::Decline);
+  EXPECT_EQ(decode_action(kNeowBlessingBlock).block, ActionBlock::NeowBlessing);
 
   const DecodedAction strike_at_2 = decode_action(encode_action(
       ActionBlock::Combat, static_cast<int>(CardId::Strike), 2, /*cost=*/3));

@@ -511,7 +511,8 @@ PYBIND11_MODULE(_core, m) {
       .value("RestOption", ActionBlock::RestOption)
       .value("Purpose", ActionBlock::Purpose)
       .value("TakeMaxHp", ActionBlock::TakeMaxHp)
-      .value("Decline", ActionBlock::Decline);
+      .value("Decline", ActionBlock::Decline)
+      .value("NeowBlessing", ActionBlock::NeowBlessing);
 
   py::class_<DecodedAction>(m, "DecodedAction")
       .def_readonly("block", &DecodedAction::block)

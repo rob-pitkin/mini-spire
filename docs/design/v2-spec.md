@@ -68,7 +68,7 @@ it exists. Sections not listed here have no code behind them yet.
 | 4.3 | shops: 5 class cards + 2 colorless + 3 relics + 3 potions, pricing, sale slot, removal | ✅ **complete** — the colorless slots landed with the colorless card effects |
 | 5.1 | `RelicId` (140) and `PotionId` (33) vocabularies | ✅ `relic.{h,cc}`, `potion.{h,cc}` |
 | 3.0.1 | relics/potions as first-class `CombatState` | ✅ held, observed and usable; relic effects 137/140 (`relic-effects.md` §7), potion effects 33/33 (`potion-effects.md` §8 steps 1–6; the TUI belt is step 7) |
-| 4.4 | Neow | ❌ |
+| 4.4 | Neow | ✅ `src/neow.{h,cc}`, `RunState::choose_neow_blessing` (task #64, `neow.md`) |
 | 8 | rest sites (rest / smith) | ✅ `run_state.cc` |
 | 5 | the v2 observation | ❌ — the env still emits v1.0.0's 1,772 floats |
 | 6 | entity-indexed actions | ❌ — the positional option-slot channel is still live |
@@ -744,9 +744,10 @@ That settles the general principle too, and it is worth stating once:
 > trained against the intended-but-nonexistent version is trained against a game
 > nobody plays.
 
-Consistent with what we already do: §3.5 preserves Neow's *no-op* `r.random(0,0)`,
-which is the same category of unintended-but-real behaviour, and both
-`sts_map_oracle` and `sts_lightspeed` chase bit-exact RNG including quirks.
+Consistent with what we already do: both `sts_map_oracle` and `sts_lightspeed`
+chase bit-exact RNG including quirks. (This line also cited Neow's no-op
+`r.random(0,0)` as preserved; that draw only matters to a bit-exact port, and
+the engine does not draw it, `neow.md` N4.)
 
 ✅ **Mechanism found (2026-10-22, `events.md` §2.3; Rob E2).** The `?` roll draws
 from a copy of `eventRng` and keeps the copy, so the stream advances one draw.
@@ -933,6 +934,12 @@ shop generator. Removal is not restocked.
 From `src/game/Neow.cpp`, **cross-checked against
 [wiki.gg — Neow](https://slaythespire.wiki.gg/wiki/Neow)**.
 
+> **Re-sourced from the decompiled game (2026-11-27, task #64): `neow.md` is
+> the design, and it corrects this section in four places**, marked below: the
+> Max HP amounts are a percentage, the no-op draw does not matter here, the
+> card blessings have fixed rarities, and the drawback applies before the
+> bonus.
+
 #### The 4-option ruling, precisely
 
 The wiki and `sts_lightspeed` appear to disagree, and resolving it *strengthens*
@@ -974,35 +981,25 @@ index ranges exactly: 6 / 5 / 7.
 
 | tier | contents |
 |---|---|
-| 1 (idx 0–5) | choose 1 of 3 cards · random rare card · remove a card · upgrade a card · transform a card · uncommon colorless |
+| 1 (idx 0–5) | choose 1 of 3 cards (common or uncommon at 67/33, never rare) · random rare card · remove a card · upgrade a card · transform a card · choose 1 of 3 uncommon colorless |
 | 2 (idx 6–10) | 3 potions · random common relic · **+8 Max HP** · Neow's Lament · 100 gold |
-| 3 (idx 11–17) | rare colorless · remove 2 · rare relic · choose a rare card · 250 gold · transform 2 · **+16 Max HP** |
+| 3 (idx 11–17) | choose 1 of 3 rare colorless · remove 2 · rare relic · choose 1 of 3 rare cards · 250 gold · transform 2 · **+16 Max HP** |
 | drawbacks | **−8 Max HP** · `floor(hp/10)*3` damage · obtain a curse · lose all gold |
 
-#### Max HP changes are flat per character, not percentages
+#### Max HP changes are 10% of Max HP (corrected 2026-11-27, `neow.md` N1)
 
-`sts_lightspeed` names these `TEN_PERCENT_HP_BONUS`, `TWENTY_PERCENT_HP_BONUS`
-and `TEN_PERCENT_HP_LOSS`. The wiki gives per-character flat values:
+The decompiled `NeowReward` sets `hp_bonus = (int)(maxHealth × 0.1f)` in its
+constructor: the tier-2 gain and the Max HP loss are `hp_bonus`, the tier-3
+gain `2 × hp_bonus`. For the Ironclad at 80 Max HP that is **+8, +16, −8**.
 
-| blessing | Ironclad | Silent | Defect | Watcher |
-|---|---:|---:|---:|---:|
-| tier-2 Max HP gain | **+8** | +6 | +7 | +7 |
-| tier-3 Max HP gain | **+16** | +12 | +14 | +14 |
-| Max HP loss drawback | **−8** | −7 | −7 | −7 |
-
-**The percentage reading is a coincidence that holds only for the Ironclad.**
-80 × 10% = 8 and 80 × 20% = 16 — correct. But the Silent has 70 Max HP, where
-10% would be 7 and the real value is 6.
-
-Since v2.0.0 is Ironclad-only the numbers agree either way, so this is not a
-present-day bug. **Implement the flat values anyway.** Storing it as a percentage
-is a latent defect that would silently produce wrong numbers the moment a second
-character is added — and it would look correct in every Ironclad test.
-
-This is the third case of a `sts_lightspeed` *identifier or display string* being
-misleading where its behaviour is right (after `"Take 30% Hp damage."` and the
-inverted card-rarity sign). Pattern worth naming: **read their arithmetic, not
-their names.**
+This section used to say the opposite: that the amounts are flat
+per-character values and the percentage reading a coincidence of the
+Ironclad's 80, so "implement the flat values anyway". That came from wiki.gg,
+whose Silent row is +6 / +12 for the gains and −7 for the loss. The code
+computes all three from one `hp_bonus`, which is 7 for the Silent's 70, so the
+wiki's row contradicts both itself and the code. `sts_lightspeed`'s
+`TEN_PERCENT_HP_BONUS` names were right, and are the game's own names. Rob
+ruled the decompiled formula (N1).
 
 Drawbacks: −10% Max HP · lose all gold · obtain a curse · HP damage ·
 lose starter relic.
@@ -1036,10 +1033,16 @@ Slot 2's bonus pool depends on its drawback (e.g. NO_GOLD excludes the
 250-gold bonus, CURSE excludes remove-two). `PERCENT_DAMAGE` draws from all of
 tier 3.
 
-⚠️ **`r.random(0, 0)` is called at the end of `getOptions` — a draw that changes
-nothing but advances the stream.** Our RNG must consume it too or every
-subsequent Neow-stream draw desynchronises. Exactly the kind of thing CLAUDE.md
-means by treating the RNG stream as an interface.
+**`r.random(0, 0)` at the end of `getOptions` (corrected 2026-11-27, `neow.md`
+N4)** is slot 3's pick from its one-item list. It would matter to a bit-exact
+port of `java.util.Random`, where skipping it desynchronises every later draw.
+Our streams are `mt19937` seeded by splitmix and never line up with StS's, so
+there is nothing to stay in step with: the engine does not draw it (Rob N4).
+This paragraph used to require it.
+
+**Order (`neow.md` §2.2):** the drawback applies first, then the bonus, and the
+curse drawback's curse arrives after the bonus has opened its screen, so
+Transform two cannot pick it.
 
 #### Boss relics reach the run through Neow
 
@@ -1274,8 +1277,9 @@ run-content generation rather than only for counting.
 | 17 | current event | **25** | one-hot over reachable Act 1 events (§5.1); zero outside `event` |
 | 18 | pending purpose | **~6** | which card-selection purpose is live (§6.1) |
 | 19 | offer prices | 270+140+33 = **443** | see §5.9 |
+| 20 | Neow blessings | 19 + 4 = **23** | the 19 bonuses offered (multi-hot), and slot 2's drawback (one-hot of 4); zero outside `neow`. The amounts follow from the player block's HP and Max HP. Recorded for task #9, not built (`neow.md` N6) |
 
-**Total = 4,115 floats** (**2.32×** v1.0.0's 1,772). Dominated by the pile planes
+**Total = 4,138 floats** (**2.34×** v1.0.0's 1,772; 4,115 before block 20). Dominated by the pile planes
 and the map.
 
 > **Rulings for when the observation work is sequenced (Rob, 2026-09-14).** The
@@ -1543,13 +1547,17 @@ every state, forever — never "the *k*th option offered".
 | purpose selection | **~6** | choose *why* a card list opens (§6.1) |
 | take Max HP instead | 1 | Singing Bowl |
 | decline / skip / leave | 1 | |
+| neow blessing | **19** | one per Neow bonus, which names its slot (§4.4, `neow.md` N2). Appended after decline, so no earlier index moved |
 
-**Total = 8,613** actions (8,615 until the event block lost two dead ids, §6.3).
+**Total = 8,632** actions (8,613 before the Neow block; 8,615 until the event
+block lost two dead ids, §6.3).
 
 Of that, **6,750 (78%) is the combat card×cost×target block**. It was 1,350
 (card × target) until §6.5 added the cost dimension; the action count was 2,135
-then. Everything the run layer adds comes to **786** plus the card-selection
-block's cost dimension. Width is cheap: the mask walks the hand and the option
+then. Everything the run layer adds comes to **801** plus the card-selection
+block's cost dimension: 105 + 270 + 140 + 165 + 33 + 56 + 5 + 6 + 1 + 1 + 19
+(782 before the Neow block; this line said 786, which did not sum from the
+table). Width is cheap: the mask walks the hand and the option
 list, never the action space (`decision-points.md` §3).
 
 ### 6.1 The purpose collision
@@ -2253,7 +2261,7 @@ implement the spec.
 | 9 | `?` event chance starts 10% and drifts **up** | **Event is the fallback** (~85% on a first `?`); Monster 10/+10, Shop 3/+3, Treasure 2/+2 drift (§4.1) | Inverted. wiki.gg + Fandom + `sts_lightspeed` all agree on the corrected form. |
 | 10 | Boss relics structurally unreachable | **21 of 22 reachable** on floor 0 (§4.4, §9) | Neow's slot 3 is unconditionally a boss relic swap. The original reasoning only considered *post-boss* awards. Second "structurally unreachable" claim to have a second source — **distrust that phrase**. |
 | 11 | Neow damage drawback = 30% of HP | **`floor(currentHp / 10) * 3`** (§4.4) | `sts_lightspeed`'s *display string* says 30%; its arithmetic and the wiki agree on the floor form. At 75 HP: 21, not 22.5. |
-| 12 | Neow Max HP changes are 10% / 20% | **flat per-character**: +8 / +16 / −8 for the Ironclad (§4.4) | Their enum *names* say percent. Coincides only for the Ironclad (80 HP); the Silent's real values are +6/+12/−7. Latent defect that every Ironclad test would pass. |
+| 12 | Neow Max HP changes are 10% / 20% | **flat per-character**: +8 / +16 / −8 for the Ironclad (§4.4) | Their enum *names* say percent. Coincides only for the Ironclad (80 HP); the Silent's real values are +6/+12/−7. Latent defect that every Ironclad test would pass. | *Reversed by row 27.*
 | 13 | `RELICS ≈ 104` | **140** (§5.1) | The 104 came from a *summarising wiki fetch* reporting 26 common relics against the declared pool's 33. A fetch summary under-counts silently. |
 | 14 | Φ normalised by `hp / max_hp` | **`hp / HP_REF`**, a constant (`run-reward.md` §4) | Dividing by *current* `max_hp` made Φ **fall** when Max HP was gained — a wrong-signed incentive on exactly the resource-vs-investment decisions the reward design exists to protect. |
 | 15 | PBRS "cannot bias playstyle" | **does not change the optimal policy** (`run-reward.md` §3) | Ng et al. preserve the optimum, not the learned policy — and under entropy-regularised objectives (PPO's bonus) invariance does not hold at all. |
@@ -2267,6 +2275,9 @@ implement the spec.
 | 24 | Elite relic granted *before* the same screen's potion and card rolls | **all reward contents rolled, then granted** (§4.2) | An elite dropping White Beast Statue had `roll_potion_drop` see it already held and force that very fight's drop chance to 100. Question Card and Prayer Wheel are the same shape against the card reward. A screen in StS is rolled as a unit and then collected. |
 | 25 | Potion drop suppressed by a full reward screen returned early | **chance set to 0, roll still taken** (§4.2) | The miss branch drifts `potionChance` up by 10. Returning early skipped the drift, so any run hitting several full screens ended with a materially lower cumulative drop rate. The spec had it right; the implementation shortcut it. |
 | 26 | The potion drop's "4 on screen" count included the card reward (and Prayer Wheel's) | **gold and relics only** (§4.2) | `sts_lightspeed`'s formula names `cardRewardCount`, and was copied without its call order, where that count is always 0. The decompiled order agrees. The effect: every Black Star elite counted 4 and never dropped a potion, where StS counts 3. Logged as a source disagreement (#47) until the call order was read. |
+| 27 | Neow Max HP changes are flat per character (row 12) | **`(int)(max_hp × 0.1f)`**, doubled for the tier-3 gain (§4.4, `neow.md` N1) | Decompiled `NeowReward.hp_bonus`. Row 12 trusted wiki.gg's Silent values, which contradict themselves: −7 for the loss and +6 for the gain, from one field. Same numbers for the Ironclad. |
+| 28 | Neow's no-op `r.random(0, 0)` must be drawn or the stream desynchronises | **not drawn** (§4.4, `neow.md` N4) | True only of a bit-exact `java.util.Random` port. The engine's `mt19937` streams never line up with StS's. |
+| 29 | A run starts with 0 gold | **99** (§2, task #69) | Decompiled `Ironclad.getLoadout`. Not a spec decision: `RunState::gold` defaulted to 0 and no doc stated an amount. |
 
 ### Standing traps
 
@@ -2277,7 +2288,7 @@ source, would "correct" the spec into being wrong.
 |---|---|
 | **Card-rarity sign** | wiki describes an offset starting −5 rising +1 per common, applied to the *rare chance*. `sts_lightspeed` uses a factor starting +5 falling −1, applied to the *roll*. `offset_wiki = −factor_lightspeed`. Same system; mixing conventions inverts it. |
 | **Juzu Bracelet reset** | Converting MONSTER→EVENT still resets `monsterChance` to 0.10, because the conversion happens *inside* the `choice == MONSTER` branch. Checking room type after the swap increments instead. Invisible in any single-room test. |
-| **Neow's no-op draw** | `getOptions` ends with `r.random(0, 0)` — consumes a draw, changes nothing. Skip it and every later Neow-stream draw desynchronises. |
+| **Neow's no-op draw** | `getOptions` ends with `r.random(0, 0)` — consumes a draw, changes nothing. Skipping it desynchronises a bit-exact `java.util.Random` port; it cannot desynchronise this engine's `mt19937` streams, which never line up with StS's, so the engine does not draw it (row 28, `neow.md` N4). |
 | **Read arithmetic, not names** | Three of four defects found by cross-checking `sts_lightspeed` were mislabelled-but-correct code (#11, #12, and the rarity sign). Treat every identifier and display string there as a comment. |
 | **A formula without its call order** | A term can be in a formula and always be zero at the one place it is read. `addPotionRewards` counts `cardRewardCount`, but runs before any card reward exists (#26). Read where a function is called before transcribing what it computes. |
 | **Chest 50/33/17 ≠ elite 50/33/17** | The same three numbers mean *sizes* for a chest and *tiers* for an elite. Sharing one constant makes a correction to either silently reassign the other. Kept separate on purpose (§4.0.1). |

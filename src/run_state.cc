@@ -116,6 +116,15 @@ RunState RunState::start(uint64_t run_seed) {
                        EventId::Lab,            EventId::NoteForYourself,
                        EventId::WeMeetAgain,    EventId::WomanInBlue};
   run.event_rng = make_stream(run_seed, RngStream::Event);
+
+  // Neow (neow.md §5): the run opens on the four blessings. NeowEvent seeds
+  // its generator from the run seed when the screen comes up, and nothing
+  // before it draws on that stream, so rolling them here is the same.
+  run.neow_rng = make_stream(run_seed, RngStream::Neow);
+  const std::array<NeowBlessing, kNumNeowSlots> blessings =
+      roll_neow_blessings(run.neow_rng);
+  run.neow_blessings.assign(blessings.begin(), blessings.end());
+  run.phase = Phase::Neow;
   return run;
 }
 
@@ -140,6 +149,9 @@ std::vector<int> RunState::edge_paths() const {
 }
 
 std::vector<int> RunState::available_paths() const {
+  // Only the map moves: not at Neow before a blessing, not over a room's
+  // screens (neow.md §5).
+  if (phase != Phase::Map) return {};
   std::vector<int> columns = edge_paths();
 
   // Wing Boots: with a charge left, every room on the next row is reachable,
@@ -320,6 +332,13 @@ bool choice_can_take(const PendingDeckChoice& choice, const Card& card) {
                 card.uid) != choice.staged_uids.end()) {
     return false;  // already picked
   }
+  // A grid listed when it opened: a card that joined the deck since is not on
+  // it (Neow's curse, neow.md §5).
+  if (choice.eligible_uids &&
+      std::find(choice.eligible_uids->begin(), choice.eligible_uids->end(),
+                card.uid) == choice.eligible_uids->end()) {
+    return false;
+  }
   // Upgrade: getUpgradableCards, which keeps bottled cards (the Bottle follows
   // the upgrade, bottledCardUpgradeCheck).
   if (choice.purpose == DeckChoicePurpose::Upgrade) {
@@ -394,7 +413,9 @@ bool RunState::resolve_deck_choice(CardId id) {
     // gone before the last answer can let the room exit.
     const PendingDeckChoice done = choice;
     pending_deck_choices.erase(pending_deck_choices.begin());
-    if (done.event) {
+    if (done.neow) {
+      apply_neow_deck_change(done.purpose, done.staged_uids);
+    } else if (done.event) {
       apply_event_deck_change(done.purpose, done.staged_uids);
     } else {
       apply_deck_change(done.purpose, done.relic, done.staged_uids);
@@ -609,6 +630,10 @@ bool RunState::obtain_relic(RelicId id) {
       break;
 
     // The same, at 3 (WingBoots' constructor).
+    case RelicId::NeowsLament:
+      held_relic(id)->counter = kNeowsLamentCombats;
+      break;
+
     case RelicId::WingBoots:
       held_relic(id)->counter = kWingBootsCharges;
       break;
@@ -641,7 +666,8 @@ bool RunState::obtain_relic(RelicId id) {
         apply_deck_change(purpose, id, uids);
       } else {
         pending_deck_choices.push_back(
-            PendingDeckChoice{purpose, id, picks, {}, std::nullopt});
+            PendingDeckChoice{purpose, id, picks, {}, std::nullopt, false,
+                              std::nullopt});
       }
       break;
     }
@@ -682,6 +708,12 @@ bool RunState::obtain_relic(RelicId id) {
     // puts all three on the screen first.
     case RelicId::CallingBell: {
       add_card(Card{CardId::CurseOfTheBell});
+      // CallingBell.update opens combatRewardScreen, whose setupItemReward
+      // rolls a card reward, then clears it for the three relics: the roll
+      // moves the rarity counter and the card stream, and is never shown. At
+      // the room's odds, Neow's being the default 3/37 (RewardSource::Event):
+      // Neow is the only place Act 1 hands out a boss relic (neow.md §2.3).
+      roll_card_reward(RewardSource::Event);  // rolled, then cleared
       std::vector<RelicId> granted;
       for (RelicTier tier :
            {RelicTier::Common, RelicTier::Uncommon, RelicTier::Rare}) {
@@ -725,7 +757,7 @@ bool RunState::obtain_relic(RelicId id) {
       if (!master_deck.empty()) {
         pending_deck_choices.push_back(
             PendingDeckChoice{DeckChoicePurpose::Duplicate, id, 1, {},
-                              std::nullopt});
+                              std::nullopt, false, std::nullopt});
       }
       break;
 
@@ -760,7 +792,7 @@ bool RunState::obtain_relic(RelicId id) {
 
     case RelicId::TinyHouse: {
       // FIVE payouts in StS: one random upgrade, +5 Max HP, 50 gold, a potion,
-      // and a CARD REWARD. Four of them are here. The card is not.
+      // and a CARD REWARD.
       //
       // The card is easy to miss in the source, and this code first shipped
       // claiming the game does not grant one. It does. onEquip adds only gold
@@ -768,12 +800,6 @@ bool RunState::obtain_relic(RelicId id) {
       // setupItemReward(), which is what appends the card reward, for every
       // room that is not a Treasure or Rest room. An absent line in onEquip is
       // not an absent effect (CLAUDE.md: only reading proves absence).
-      //
-      // The missing half is deliberate now rather than forgotten: the card is a
-      // player CHOICE and belongs with the boss reward screen, which does not
-      // exist (§11 step 8). Tiny House is listed under §7's "needs a choice
-      // screen" row for it. Unreachable either way — nothing awards a boss
-      // relic yet.
       upgrade_random_cards(std::nullopt, 1, id);
       gain_max_hp(kTinyHouseMaxHp);
       gain_gold(kTinyHouseGold);
@@ -793,6 +819,12 @@ bool RunState::obtain_relic(RelicId id) {
       // A full belt, or Sozu, means the potion is simply lost — obtain_potion
       // is the single authority on that, the same as every other award.
       obtain_potion(rolled);
+
+      // The card reward, at the room's odds: Neow's, the default 3/37
+      // (RewardSource::Event), since Neow is the only place Act 1 hands out a
+      // boss relic (neow.md §2.3). Kept, unlike Calling Bell's and Neow's
+      // potions' rolls. Neow ends when it closes.
+      queue_card_reward(roll_card_reward(RewardSource::Event));
       break;
     }
 
@@ -2047,6 +2079,7 @@ void RunState::enter_room(RoomType room, bool unknown_node) {
 
 void RunState::choose_path(int chosen_column) {
   if (is_terminal()) return;
+  if (phase != Phase::Map) return;
   if (has_pending_deck_choice()) return;
 
   const std::vector<int> options = available_paths();
@@ -2902,7 +2935,8 @@ DeckCardRarity deck_card_rarity(CardId id) {
 }
 
 bool RunState::queue_event_deck_choice(DeckChoicePurpose purpose) {
-  PendingDeckChoice choice{purpose, RelicId::BurningBlood, 1, {}, event.id};
+  PendingDeckChoice choice{purpose, RelicId::BurningBlood, 1, {}, event.id,
+                           false, std::nullopt};
   const bool any = std::any_of(
       master_deck.begin(), master_deck.end(),
       [&choice](const Card& card) { return choice_can_take(choice, card); });
@@ -3431,6 +3465,237 @@ void RunState::obtain_curse_then_relic(CardId curse, RelicId relic) {
   const bool negated = omamori_negates(card);
   obtain_relic(relic);
   if (!negated) add_card_past_omamori(card);
+}
+
+// ============================================================================
+// Neow (docs/design/neow.md)
+// ============================================================================
+
+bool RunState::lose_relic(RelicId id) {
+  const auto it =
+      std::find_if(relics.begin(), relics.end(),
+                   [id](const HeldRelic& held) { return held.id == id; });
+  if (it == relics.end()) return false;
+  relics.erase(it);
+  return true;
+}
+
+std::vector<Card> RunState::roll_neow_card_reward(bool rare_only) {
+  std::vector<Card> reward;
+  for (int i = 0; i < kCardRewardSize; ++i) {
+    // NeowReward.rollRarity, drawn even when rare_only overrides it.
+    const bool uncommon =
+        std::uniform_real_distribution<float>(0.0f, 1.0f)(neow_rng) < 0.33f;
+    const CardRarity rarity = rare_only  ? CardRarity::Rare
+                              : uncommon ? CardRarity::Uncommon
+                                         : CardRarity::Common;
+    const std::vector<CardId>& pool = rarity == CardRarity::Rare
+                                          ? IRONCLAD_RARE_POOL
+                                          : rarity == CardRarity::Uncommon
+                                                ? IRONCLAD_UNCOMMON_POOL
+                                                : IRONCLAD_COMMON_POOL;
+    // `while (retVal.contains(card))` redraws a repeat: the same as one draw
+    // over the cards not yet offered, which keeps the draw count fixed.
+    std::vector<CardId> candidates;
+    for (CardId id : pool) {
+      const bool offered =
+          std::any_of(reward.begin(), reward.end(),
+                      [id](const Card& card) { return card.card_id == id; });
+      if (!offered) candidates.push_back(id);
+    }
+    reward.push_back(Card{draw_from(candidates, neow_rng)});
+  }
+  return reward;
+}
+
+std::vector<Card> RunState::roll_neow_colorless_reward(bool rare_only) {
+  std::vector<Card> reward;
+  for (int i = 0; i < kCardRewardSize; ++i) {
+    // The roll is drawn and then overridden: rare, or a common promoted to
+    // uncommon, so the rarity is fixed by the blessing.
+    std::uniform_real_distribution<float>(0.0f, 1.0f)(neow_rng);
+    const std::vector<CardId>& pool =
+        rare_only ? COLORLESS_RARE_POOL : COLORLESS_UNCOMMON_POOL;
+    std::vector<CardId> candidates;
+    for (CardId id : pool) {
+      const bool offered =
+          std::any_of(reward.begin(), reward.end(),
+                      [id](const Card& card) { return card.card_id == id; });
+      if (!offered) candidates.push_back(id);
+    }
+    // getColorlessCardFromPool draws on cardRng (neow.md N3).
+    reward.push_back(Card{draw_from(candidates, card_rng_for_floor())});
+  }
+  return reward;
+}
+
+bool RunState::queue_neow_deck_choice(DeckChoicePurpose purpose, int picks) {
+  PendingDeckChoice choice{purpose, RelicId::BurningBlood, picks, {},
+                           std::nullopt, /*neow=*/true, std::nullopt};
+  std::vector<int> eligible;
+  for (const Card& card : master_deck) {
+    if (choice_can_take(choice, card)) eligible.push_back(card.uid);
+  }
+  if (eligible.empty()) return false;
+  choice.eligible_uids = std::move(eligible);
+  pending_deck_choices.push_back(std::move(choice));
+  return true;
+}
+
+void RunState::apply_neow_deck_change(DeckChoicePurpose purpose,
+                                      const std::vector<int>& uids) {
+  for (int uid : uids) {
+    const auto it =
+        std::find_if(master_deck.begin(), master_deck.end(),
+                     [uid](const Card& card) { return card.uid == uid; });
+    if (it == master_deck.end()) continue;
+    const int index = static_cast<int>(it - master_deck.begin());
+    const Card picked = *it;
+    switch (purpose) {
+      case DeckChoicePurpose::Upgrade:
+        upgrade_card_in_place(master_deck[index]);
+        break;
+      case DeckChoicePurpose::Remove:
+        remove_card_from_deck(index, /*allow_bottled=*/true);
+        break;
+      case DeckChoicePurpose::Transform:
+        // removeCard, then transformCard(c, false, NeowEvent.rng): no upgrade,
+        // and obtained through add_card. Transform two removes both before
+        // either transform in StS; the draws come in the same order here.
+        if (remove_card_from_deck(index, /*allow_bottled=*/true)) {
+          add_card(Card{draw_from(transform_pool(picked.card_id), neow_rng)});
+        }
+        break;
+      default:
+        break;  // Neow opens no other purpose
+    }
+  }
+}
+
+bool RunState::choose_neow_blessing(NeowBonus bonus) {
+  if (is_terminal() || phase != Phase::Neow) return false;
+  const auto it = std::find_if(
+      neow_blessings.begin(), neow_blessings.end(),
+      [bonus](const NeowBlessing& b) { return b.bonus == bonus; });
+  if (it == neow_blessings.end()) return false;
+  const NeowBlessing chosen = *it;
+  neow_blessings.clear();
+
+  // hp_bonus is set when the blessings are rolled; Max HP cannot change
+  // between that and the choice, so reading it now is the same number.
+  const int hp_bonus = neow_hp_bonus(max_hp);
+
+  // NeowReward.activate: the drawback first. Take damage with the large Max
+  // HP gain ends at 72/96 this way round, 69/96 the other.
+  switch (chosen.drawback) {
+    case NeowDrawback::LoseMaxHp:
+      lose_max_hp(hp_bonus);
+      break;
+    case NeowDrawback::LoseAllGold:
+      lose_gold(gold);
+      break;
+    case NeowDrawback::TakeDamage:
+      take_event_damage(neow_damage(hp), EventDamage::HpLoss);
+      break;
+    case NeowDrawback::Curse:  // after the bonus, below
+    case NeowDrawback::None:
+      break;
+  }
+
+  switch (chosen.bonus) {
+    case NeowBonus::ThreeCards:
+      queue_card_reward(roll_neow_card_reward(false));
+      break;
+    case NeowBonus::ThreeRareCards:
+      queue_card_reward(roll_neow_card_reward(true));
+      break;
+    case NeowBonus::RandomColorless:
+      queue_card_reward(roll_neow_colorless_reward(false));
+      break;
+    case NeowBonus::RareColorless:
+      queue_card_reward(roll_neow_colorless_reward(true));
+      break;
+    case NeowBonus::OneRandomRareCard:
+      // getCard(RARE, NeowEvent.rng), obtained.
+      add_card(Card{draw_from(IRONCLAD_RARE_POOL, neow_rng)});
+      break;
+    case NeowBonus::RemoveCard:
+      queue_neow_deck_choice(DeckChoicePurpose::Remove, 1);
+      break;
+    case NeowBonus::RemoveTwo:
+      queue_neow_deck_choice(DeckChoicePurpose::Remove, 2);
+      break;
+    case NeowBonus::UpgradeCard:
+      queue_neow_deck_choice(DeckChoicePurpose::Upgrade, 1);
+      break;
+    case NeowBonus::TransformCard:
+      queue_neow_deck_choice(DeckChoicePurpose::Transform, 1);
+      break;
+    case NeowBonus::TransformTwo:
+      queue_neow_deck_choice(DeckChoicePurpose::Transform, 2);
+      break;
+    case NeowBonus::ThreePotions: {
+      // Three getRandomPotion, a flat draw over every potion, on potionRng.
+      std::vector<PotionId> potions_offered;
+      for (int i = 0; i < 3; ++i) {
+        potions_offered.push_back(any_potion(potion_rng_for_floor()));
+      }
+      // combatRewardScreen.open() rolls a card reward at Neow's 3/37, which
+      // the blessing then removes: never shown, but the counter has moved
+      // (neow.md §2.3), as with Cauldron's at a shop.
+      roll_card_reward(RewardSource::Event);  // rolled, then removed
+      offer_potion_rewards(potions_offered);
+      break;
+    }
+    case NeowBonus::RandomCommonRelic:
+      // returnRandomRelic: the front of the pool, with no screenless redraw.
+      if (const std::optional<RelicId> drawn = draw_relic(RelicTier::Common)) {
+        obtain_relic(*drawn);
+      }
+      break;
+    case NeowBonus::RareRelic:
+      if (const std::optional<RelicId> drawn = draw_relic(RelicTier::Rare)) {
+        obtain_relic(*drawn);
+      }
+      break;
+    case NeowBonus::BossRelic:
+      // loseRelic(relics.get(0)), the starter relic, BEFORE the draw: that is
+      // why Black Blood, which wants Burning Blood held, never spawns
+      // (relic.h).
+      if (!relics.empty()) lose_relic(relics.front().id);
+      if (const std::optional<RelicId> drawn = draw_relic(RelicTier::Boss)) {
+        obtain_relic(*drawn);
+      }
+      break;
+    case NeowBonus::NeowsLament:
+      obtain_relic(RelicId::NeowsLament);
+      break;
+    case NeowBonus::MaxHp:
+      gain_max_hp(hp_bonus);
+      break;
+    case NeowBonus::LargeMaxHp:
+      gain_max_hp(2 * hp_bonus);
+      break;
+    case NeowBonus::HundredGold:
+      gain_gold(100);
+      break;
+    case NeowBonus::TwoFiftyGold:
+      gain_gold(250);
+      break;
+  }
+
+  // NeowReward.update obtains the curse a frame after activate, once the
+  // bonus has opened its screen, so Transform two's grid does not list it.
+  // CardLibrary.getCurse, on cardRng.
+  if (chosen.drawback == NeowDrawback::Curse) {
+    add_card(Card{draw_from(CURSE_POOL, card_rng_for_floor())});
+  }
+
+  // Neow ends now, or when its last screen closes: skip_card_reward and
+  // resolve_deck_choice both reach leave_room, which waits for any deck
+  // choice still open.
+  if (card_reward.empty()) leave_room();
+  return true;
 }
 
 }  // namespace minispire

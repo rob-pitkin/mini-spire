@@ -1245,6 +1245,18 @@ void fire_one_relic(CombatState& state, HeldRelic& relic, Hook hook,
             break;
           }
 
+          case RelicId::NeowsLament:
+            // atBattleStart, for three combats of any kind: every monster's
+            // currentHealth set to 1, max HP untouched, and set directly for
+            // the reason Preserved Insect's is. At 0 the counter goes to -2,
+            // used up (neow.md §2.4). Monsters spawned later are not touched.
+            if (relic.counter <= 0) break;
+            if (--relic.counter == 0) relic.counter = kNeowsLamentUsedUp;
+            for (Enemy& e : state.enemies) {
+              if (e.hp > 0) e.hp = 1;
+            }
+            break;
+
           case RelicId::PreservedInsect: {
             // Elite enemies start at 75% HP. MAX HP is untouched — the wiki is
             // explicit that current HP drops "as if they had taken damage", so

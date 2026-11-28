@@ -149,6 +149,11 @@ inline constexpr int kStoneCalendarDamage = 52;
 inline constexpr int kMawBankGold = 12;
 inline constexpr int kMawBankUsedUp = -2;
 
+// Neow's Lament: the next three combats start with every enemy at 1 HP. The
+// counter counts them down, and at 0 StS sets it to -2 and greys the relic.
+inline constexpr int kNeowsLamentCombats = 3;
+inline constexpr int kNeowsLamentUsedUp = -2;
+
 // Meal Ticket heals this much on entering a SHOP, and only a shop.
 inline constexpr int kMealTicketHeal = 15;
 

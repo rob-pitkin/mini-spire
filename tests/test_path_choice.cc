@@ -24,6 +24,31 @@ namespace {
 // not asking for a workaround. So each room here goes out the way the engine
 // takes it out, and the one remaining patch is pinned to the one room that has
 // no exit yet.
+// The run on floor 0 with the map open, as if a blessing had been taken that
+// changed nothing. For the tests of one step, where Neow is not under test
+// and a real blessing could hand out the relic a test is about (Juzu
+// Bracelet, Tiny Chest, Wing Boots are all common or rare).
+RunState on_the_map(uint64_t seed) {
+  RunState run = RunState::start(seed);
+  run.phase = Phase::Map;
+  return run;
+}
+
+// Out of Neow the way the engine takes a player out, for the walks: slot 1's
+// blessing, which has no drawback, then whatever it opened closed by its real
+// exit. Every blessing on offer leaves the same way, so the choice of slot
+// decides nothing the walks check.
+void leave_neow(RunState& run) {
+  ASSERT_EQ(run.phase, Phase::Neow);
+  ASSERT_EQ(run.neow_blessings.size(), 4u);
+  ASSERT_TRUE(run.choose_neow_blessing(run.neow_blessings[1].bonus));
+  while (run.has_pending_deck_choice()) {
+    ASSERT_TRUE(run.resolve_deck_choice(run.deck_choice_candidates()[0]));
+  }
+  while (!run.card_reward.empty()) run.skip_card_reward();
+  ASSERT_EQ(run.phase, Phase::Map);
+}
+
 bool exit_current_room(RunState& run) {
   switch (run.phase) {
     case Phase::Combat:
@@ -138,7 +163,7 @@ void use_ladder_map(RunState& run) {
 // ------------------------------------------------------------ available paths
 
 TEST(PathChoice, FromNeowEveryFirstRowRoomIsAnOpening) {
-  RunState run = RunState::start(1);
+  RunState run = on_the_map(1);
   const std::vector<int> options = run.available_paths();
 
   ASSERT_FALSE(options.empty());
@@ -152,9 +177,11 @@ TEST(PathChoice, FromNeowEveryFirstRowRoomIsAnOpening) {
 }
 
 TEST(PathChoice, FromANodeTheOptionsAreItsEdges) {
-  RunState run = RunState::start(1);
+  RunState run = on_the_map(1);
   const int first = run.available_paths()[0];
   run.choose_path(first);
+  // Out of the room by its real exit: the map's options are the node's edges.
+  ASSERT_TRUE(exit_current_room(run));
 
   const std::vector<int> options = run.available_paths();
   std::set<int> expected;
@@ -166,7 +193,7 @@ TEST(PathChoice, FromANodeTheOptionsAreItsEdges) {
 }
 
 TEST(PathChoice, MovingSetsFloorAndColumn) {
-  RunState run = RunState::start(1);
+  RunState run = on_the_map(1);
   const int first = run.available_paths()[0];
   run.choose_path(first);
 
@@ -176,7 +203,7 @@ TEST(PathChoice, MovingSetsFloorAndColumn) {
 
 // The mask should prevent this; the engine must not move if it doesn't.
 TEST(PathChoice, AnUnreachableColumnIsIgnored) {
-  RunState run = RunState::start(1);
+  RunState run = on_the_map(1);
   const std::vector<int> options = run.available_paths();
 
   int unreachable = -1;
@@ -197,7 +224,7 @@ TEST(PathChoice, AnUnreachableColumnIsIgnored) {
 // Floor 1 is always an easy fight, so entering it must start combat.
 TEST(PathChoice, FirstFloorAlwaysStartsAFight) {
   for (uint64_t s = 0; s < 40; ++s) {
-    RunState run = RunState::start(s);
+    RunState run = on_the_map(s);
     run.choose_path(run.available_paths()[0]);
     EXPECT_EQ(run.phase, Phase::Combat) << "seed " << s;
     EXPECT_TRUE(run.in_combat);
@@ -208,7 +235,7 @@ TEST(PathChoice, EliteRoomsUseTheElitePool) {
   // Find a seed and path that reaches an elite, then check the reward source.
   bool checked = false;
   for (uint64_t s = 0; s < 60 && !checked; ++s) {
-    RunState run = RunState::start(s);
+    RunState run = on_the_map(s);
     while (!run.is_terminal() && !checked) {
       const std::vector<int> options = run.available_paths();
       if (options.empty()) break;
@@ -236,7 +263,7 @@ TEST(PathChoice, EliteRoomsUseTheElitePool) {
 // in current_room, which is what the phase is derived from (§5.4).
 TEST(UnknownRooms, TheMapIsNeverRewrittenWhenAQuestionResolves) {
   for (uint64_t s = 0; s < 60; ++s) {
-    RunState run = RunState::start(s);
+    RunState run = on_the_map(s);
     while (!run.is_terminal()) {
       const std::vector<int> options = run.available_paths();
       if (options.empty()) break;
@@ -258,7 +285,7 @@ TEST(UnknownRooms, TheMapIsNeverRewrittenWhenAQuestionResolves) {
 }
 
 TEST(UnknownRooms, NotSeeingAMonsterMakesOneLikelierNextTime) {
-  RunState run = RunState::start(1);
+  RunState run = on_the_map(1);
   const float before = run.monster_chance;
   // Force a non-monster outcome by making the monster band empty.
   run.monster_chance = 0.0f;
@@ -269,7 +296,7 @@ TEST(UnknownRooms, NotSeeingAMonsterMakesOneLikelierNextTime) {
 
 // A `?` cannot become a shop when the previous room was one.
 TEST(UnknownRooms, AShopCannotFollowAShop) {
-  RunState run = RunState::start(1);
+  RunState run = on_the_map(1);
   run.last_room_was_shop = true;
   // Make shop the overwhelmingly likely band if it were not suppressed.
   run.shop_chance = 0.95f;
@@ -297,7 +324,7 @@ int wing_boots_charges(const RunState& run) {
 
 // Standing on row 0, column 1 of the ladder: only column 1 is connected.
 RunState on_the_ladder(bool with_boots) {
-  RunState run = RunState::start(1);
+  RunState run = on_the_map(1);
   use_ladder_map(run);
   if (with_boots) run.obtain_relic(RelicId::WingBoots);
   run.floor = 1;
@@ -334,7 +361,12 @@ TEST(WingBoots, AFlightSpendsOneCharge) {
 // After three flights the boots are spent: -2, and only edges remain.
 TEST(WingBoots, ThreeFlightsUseThemUp) {
   RunState run = on_the_ladder(true);
-  for (int target : {3, 5, 3}) run.choose_path(target);
+  // Each room left by its real exit before the next move: a move is only
+  // taken from the map.
+  for (int target : {3, 5, 3}) {
+    run.choose_path(target);
+    ASSERT_TRUE(exit_current_room(run));
+  }
   EXPECT_EQ(run.column, 3);
   EXPECT_EQ(wing_boots_charges(run), kWingBootsUsedUp);
   EXPECT_EQ(run.available_paths(), std::vector<int>{3});
@@ -351,7 +383,7 @@ TEST(WingBoots, TheFirstRowSpendsNothing) {
 // Event is the FALLBACK: a roll that lands in no band is an event. Every band
 // emptied, so no roll can land in one — no RNG dependence.
 TEST(UnknownRooms, ARollOutsideEveryBandIsAnEvent) {
-  RunState run = RunState::start(1);
+  RunState run = on_the_map(1);
   run.floor = 3;
   run.monster_chance = 0.0f;
   run.shop_chance = 0.0f;
@@ -378,7 +410,7 @@ void stack_the_monster_band(RunState& run) {
 // same branch that swaps the choice). Resolving the swap before drift would
 // raise it instead, and that is the ordering this pins.
 TEST(UnknownRooms, JuzuBraceletTurnsAMonsterIntoAnEventAndStillResetsTheChance) {
-  RunState run = RunState::start(1);
+  RunState run = on_the_map(1);
   run.relics.push_back(HeldRelic{RelicId::JuzuBracelet, 0});
   run.floor = 3;
   stack_the_monster_band(run);
@@ -392,7 +424,7 @@ TEST(UnknownRooms, JuzuBraceletTurnsAMonsterIntoAnEventAndStillResetsTheChance) 
 TEST(UnknownRooms, WithoutJuzuBraceletTheSameRollIsAFight) {
   // The control for the test above: the stacked band really does produce a
   // monster, so the Juzu test is not passing on a roll that was never one.
-  RunState run = RunState::start(1);
+  RunState run = on_the_map(1);
   run.floor = 3;
   stack_the_monster_band(run);
 
@@ -400,7 +432,7 @@ TEST(UnknownRooms, WithoutJuzuBraceletTheSameRollIsAFight) {
 }
 
 TEST(UnknownRooms, TinyChestCountsEveryQuestionRoom) {
-  RunState run = RunState::start(1);
+  RunState run = on_the_map(1);
   run.relics.push_back(HeldRelic{RelicId::TinyChest, 0});
 
   for (int expected = 1; expected < kTinyChestRooms; ++expected) {
@@ -416,7 +448,7 @@ TEST(UnknownRooms, TinyChestCountsEveryQuestionRoom) {
 // The fourth `?` is a chest whatever was rolled, the counter wraps, and the
 // forced chest drifts as a Treasure result: treasure resets, monster rises.
 TEST(UnknownRooms, TinyChestForcesTheFourthQuestionRoomToTreasure) {
-  RunState run = RunState::start(1);
+  RunState run = on_the_map(1);
   run.relics.push_back(HeldRelic{RelicId::TinyChest, kTinyChestRooms - 1});
   run.floor = 5;
   stack_the_monster_band(run);
@@ -434,7 +466,7 @@ TEST(UnknownRooms, TinyChestForcesTheFourthQuestionRoomToTreasure) {
 // Juzu replaces MONSTERS only. A chest Tiny Chest forces is not one, so holding
 // both still gives a chest on the fourth `?`.
 TEST(UnknownRooms, JuzuBraceletLeavesTinyChestsChestAlone) {
-  RunState run = RunState::start(1);
+  RunState run = on_the_map(1);
   run.relics.push_back(HeldRelic{RelicId::JuzuBracelet, 0});
   run.relics.push_back(HeldRelic{RelicId::TinyChest, kTinyChestRooms - 1});
   run.floor = 5;
@@ -447,6 +479,7 @@ TEST(UnknownRooms, JuzuBraceletLeavesTinyChestsChestAlone) {
 
 TEST(PathChoice, ARunCanBeWalkedFromNeowToTheTop) {
   RunState run = RunState::start(2024);
+  leave_neow(run);
   const int floors = walk_to_the_top(run);
 
   EXPECT_EQ(run.outcome, Outcome::Won);
@@ -456,6 +489,7 @@ TEST(PathChoice, ARunCanBeWalkedFromNeowToTheTop) {
 
 TEST(PathChoice, EveryStepOfAWalkedRunWasOnARealEdge) {
   RunState run = RunState::start(77);
+  leave_neow(run);
   int previous_floor = 0;
   int previous_column = -1;
 
@@ -482,6 +516,7 @@ TEST(PathChoice, EveryStepOfAWalkedRunWasOnARealEdge) {
 TEST(PathChoice, AWalkedRunIsReproducible) {
   auto play = [](uint64_t seed) {
     RunState run = RunState::start(seed);
+    leave_neow(run);
     std::vector<int> trace;
     while (!run.is_terminal()) {
       const std::vector<int> options = run.available_paths();

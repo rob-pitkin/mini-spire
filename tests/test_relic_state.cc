@@ -2159,7 +2159,7 @@ TEST(RunLayerRelics, EctoplasmRefusesMawBanksGold) {
   EXPECT_EQ(run.gold, before);
 }
 
-TEST(RunLayerRelics, TinyHousePaysGoldMaxHpAndAPotion) {
+TEST(RunLayerRelics, TinyHousePaysGoldMaxHpAPotionAndACardReward) {
   RunState run = RunState::start(1);
   const int max_before = run.max_hp;
   const int gold_before = run.gold;
@@ -2170,12 +2170,48 @@ TEST(RunLayerRelics, TinyHousePaysGoldMaxHpAndAPotion) {
   EXPECT_EQ(run.gold, gold_before + kTinyHouseGold);
   EXPECT_EQ(run.max_hp, max_before + kTinyHouseMaxHp);
   EXPECT_EQ(run.potions.size(), 1u);
-  // The deck does not grow — a statement about THIS engine, not about StS.
-  // Tiny House really does give a card reward (onEquip -> combatRewardScreen
-  // .open -> setupItemReward), and that half is unimplemented because it needs
-  // a choice screen (§7). Pinned so the gap stays visible; INVERT this when the
-  // card reward lands.
+  // The fifth payout, inverted from the gap this test used to pin:
+  // combatRewardScreen.open -> setupItemReward appends a card reward
+  // (neow.md §2.3). Offered, so the deck has not grown yet.
+  EXPECT_EQ(run.card_reward.size(), static_cast<size_t>(kCardRewardSize));
   EXPECT_EQ(run.master_deck.size(), deck_before);
+}
+
+// At Neow's odds, 3/37 with the counter read and moved (neow.md §2.3): the
+// reward is the one an Event-odds roll gives on a copy of the run, card for
+// card, and the counter and the card stream end where that roll leaves them.
+// Nothing else Tiny House does draws on the card stream.
+TEST(RunLayerRelics, TinyHousesCardRewardIsAnEventOddsReward) {
+  for (uint64_t seed = 0; seed < 40; ++seed) {
+    RunState run = RunState::start(seed);
+    RunState replay = run;
+    const std::vector<Card> expected =
+        replay.roll_card_reward(RewardSource::Event);
+    run.obtain_relic(RelicId::TinyHouse);
+    ASSERT_EQ(run.card_reward.size(), expected.size()) << "seed " << seed;
+    for (size_t i = 0; i < expected.size(); ++i) {
+      EXPECT_EQ(run.card_reward[i].card_id, expected[i].card_id)
+          << "seed " << seed << ", card " << i;
+    }
+    EXPECT_EQ(run.card_rarity_factor, replay.card_rarity_factor);
+    EXPECT_TRUE(run.floor_card_rng == replay.floor_card_rng);
+  }
+}
+
+// CallingBell.update's screen rolls a card reward and clears it: never shown,
+// but the counter and the card stream move as one Event-odds roll moves them.
+TEST(RunLayerRelics, CallingBellRollsAHiddenCardReward) {
+  for (uint64_t seed = 0; seed < 20; ++seed) {
+    RunState run = RunState::start(seed);
+    RunState replay = run;
+    replay.roll_card_reward(RewardSource::Event);
+    run.obtain_relic(RelicId::CallingBell);
+    EXPECT_TRUE(run.card_reward.empty()) << "seed " << seed;
+    EXPECT_EQ(run.card_rarity_factor, replay.card_rarity_factor)
+        << "seed " << seed;
+    EXPECT_TRUE(run.floor_card_rng == replay.floor_card_rng)
+        << "seed " << seed;
+  }
 }
 
 TEST(RunLayerRelics, TinyHouseUpgradesExactlyOneCard) {
