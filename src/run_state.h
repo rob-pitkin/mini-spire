@@ -249,6 +249,13 @@ enum class DeckChoicePurpose : uint8_t {
   Bottle, Remove, Transform, Upgrade, Offer, Store, Duplicate,
 };
 
+// A grid the player opened from a menu, and can cancel (run-env.md R2): the
+// shop's card removal, the campfire's Smith and Toke. StS opens each with
+// canCancel = true (ShopScreen, CampfireSmithEffect, CampfireTokeEffect), and
+// cancelling returns to the shop or the campfire. Every other grid is forced:
+// Neow's, the events' and the relics' open with no cancel.
+enum class DeckChoiceService : uint8_t { None, ShopRemoval, Smith, Toke };
+
 // One forced choice over the master deck, and what opened it.
 struct PendingDeckChoice {
   DeckChoicePurpose purpose;
@@ -272,6 +279,11 @@ struct PendingDeckChoice {
   // while it is open is in the deck and not on the grid: Neow's curse, which
   // arrives after Transform two opens. Unset means "the deck as it is now".
   std::optional<std::vector<int>> eligible_uids;
+  // A service grid (above). Answering it runs the service — buy_card_removal,
+  // rest_smith or rest_toke — on the chosen copy.
+  DeckChoiceService service = DeckChoiceService::None;
+
+  bool cancellable() const { return service != DeckChoiceService::None; }
 };
 
 // A deck card's rarity as StS's CardRarity has it, which Bonfire Spirits pays
@@ -617,7 +629,7 @@ struct RunState {
   // Ignores a column that is not in available_paths(), and any move outside
   // Phase::Map: a run cannot walk past Neow (neow.md §5). The action mask is
   // what should have prevented either.
-  void choose_path(int column);
+  bool choose_path(int column);
 
   // Directly starts a fight on the current floor. Used by choose_path, and by
   // tests that want a fight without walking a map.
@@ -644,18 +656,18 @@ struct RunState {
   // Takes the card at `index` from the reward into the master deck, then
   // resolves the reward as a skip does. Out-of-range is ignored rather than
   // fatal — the action mask is what should have prevented it.
-  void take_card_reward(int index);
+  bool take_card_reward(int index);
 
   // Resolves the reward on screen without taking anything. The next queued
   // reward comes up; after the last, a combat's or rest site's reward leaves
   // the room, and Orrery's leaves the player in the shop.
-  void skip_card_reward();
+  bool skip_card_reward();
 
   // Singing Bowl: +2 Max HP (and +2 HP) in place of the card, then closes the
   // screen as a skip does. Refused without the relic, without an open card
   // reward, or while a deck choice is pending. The v2 action space reserves a
   // block for it (v2-spec §6, "take Max HP instead").
-  void take_max_hp_instead();
+  bool take_max_hp_instead();
 
   // Pays out a fight's gold (§4.2): 10–20 normal, 25–35 elite, 100±5 boss.
   void award_combat_gold(RewardSource source);
@@ -751,6 +763,31 @@ struct RunState {
   // applies them all with the last.
   bool resolve_deck_choice(CardId id);
 
+  // Cancels the front choice when it is a service grid (run-env.md R2),
+  // leaving the player in the shop or at the campfire with nothing spent.
+  // False, and nothing changes, for a forced grid or none.
+  bool cancel_deck_choice();
+
+  // The shop's card-removal service (run-env.md R3): opens the removal grid
+  // over getGroupWithoutBottledCards(getPurgeableCards()). Refused unless in
+  // an uncovered shop, the removal is unused and affordable, and some card can
+  // go. The gold is paid when a card is chosen, not here.
+  bool open_card_removal();
+  // open_card_removal's test, without opening anything: what the run's action
+  // mask asks (run-env.md §2.2).
+  bool can_open_card_removal() const;
+
+  // The campfire's Smith and Toke, as grids (run-env.md R2). Each is refused
+  // when rest_options() does not offer it.
+  bool open_smith();
+  bool open_toke();
+
+  // Leaves a campfire that offers nothing usable. StS's CampfireUI marks the
+  // room complete when every option is unusable, so the player walks on:
+  // Coffee Dripper with nothing left to upgrade, say. Refused while any
+  // option is on offer.
+  bool leave_campfire();
+
   // getPurgeableCards: indices into master_deck of every card but
   // Necronomicurse, Curse of the Bell and Ascender's Bane. Bottled cards
   // included — unlike the shop's and Toke's removal.
@@ -814,7 +851,7 @@ struct RunState {
   bool obtain_potion(PotionId id);
 
   // Discards the potion at `index`. Refused while potions_locked().
-  void discard_potion(int index);
+  bool discard_potion(int index);
 
   // We Meet Again's lock: AbstractPotion.canUse and canDiscard refuse while
   // the room's event is We Meet Again, which lasts from entry until the next
@@ -856,16 +893,16 @@ struct RunState {
 
   // Claims pending_potion_rewards[index] into a free slot. Refused when the
   // belt is full: discard_potion makes room.
-  void take_potion_reward(int index);
+  bool take_potion_reward(int index);
 
   // Proceed on a potion reward screen: whatever was not claimed is lost.
-  void close_potion_rewards();
+  bool close_potion_rewards();
 
   // Drinks potions[index] out of combat (potion-effects.md §6.1). Only Blood
   // Potion, Fruit Juice and Entropic Brew can be; refused for any other, in
   // Phase::Combat (combat has its own action), while a deck choice is open,
   // and while potions_locked(). Toy Ornithopter heals 5.
-  void drink_potion(int index);
+  bool drink_potion(int index);
 
   // Heals the player outside combat, capped at max HP. Magic Flower does not
   // apply out of combat.
@@ -951,15 +988,15 @@ struct RunState {
 
   // Buys `shop_cards[index]` if it is affordable and unsold. With The Courier
   // held the slot restocks rather than selling out.
-  void buy_card(int index);
+  bool buy_card(int index);
 
   // With The Courier held the slot restocks. Membership Card bought here
   // halves every price on the shelf and sets removal (§6.33, P-e).
-  void buy_relic(int index);
+  bool buy_relic(int index);
 
   // Refuses when the belt is full, rather than taking the gold for nothing.
   // With The Courier held the slot restocks.
-  void buy_potion(int index);
+  bool buy_potion(int index);
 
   // The Courier's restocks (relic-effects.md §6.33), on shop_rng_for_floor.
   // Each replaces the slot's item and price and leaves it unsold and not on
@@ -972,10 +1009,10 @@ struct RunState {
   void restock_potion(int index);
 
   // Pays for a removal and takes `master_deck[deck_index]` out of the deck.
-  void buy_card_removal(int deck_index);
+  bool buy_card_removal(int deck_index);
 
   // Leaves the shop.
-  void leave_shop();
+  bool leave_shop();
 
   // True while a reward screen is open over the shop — Cauldron's potions
   // until close_potion_rewards(), Orrery's card rewards until the last is
@@ -999,25 +1036,25 @@ struct RunState {
   std::vector<RestOption> rest_options() const;
 
   // Heals 30% of max HP, truncated, and leaves the campfire.
-  void rest_heal();
+  bool rest_heal();
 
   // Upgrades `master_deck[index]` and leaves the campfire. A campfire smith is
   // permanent — it mutates the master deck DIRECTLY rather than going through
   // a fight's write-back, which is why a mid-combat Armaments upgrade and this
   // do not need telling apart at the handoff (§3.2).
-  void rest_smith(int index);
+  bool rest_smith(int index);
 
   // Girya: +1 permanent Strength, up to kGiryaMaxUses times. The relic's own
   // counter holds how many Lifts have been spent, and combat start reads it —
   // there is no separate permanent-Strength field to keep in sync.
-  void rest_lift();
+  bool rest_lift();
   int girya_uses() const;
 
   // Peace Pipe: remove `index` from the master deck.
-  void rest_toke(int index);
+  bool rest_toke(int index);
 
   // Shovel: dig up a relic, on the standard tier roll (not the chest's).
-  void rest_dig();
+  bool rest_dig();
 
   // Which master-deck indices Smith may target.
   std::vector<int> smithable_cards() const;

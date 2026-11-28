@@ -295,7 +295,7 @@ def test_action_layout_constants_are_consistent():
 
     ce = _core.CombatEnv
     B = _core.ActionBlock
-    assert ce.NUM_ACTIONS == 8633
+    assert ce.NUM_ACTIONS == 8661
     assert ce.NUM_COST_COLUMNS == 5
     assert ce.END_TURN_ACTION == (
         ce.NUM_CARD_TYPES * ce.NUM_COST_COLUMNS * ce.MAX_ENEMIES)
@@ -305,9 +305,10 @@ def test_action_layout_constants_are_consistent():
     assert _core.decode_action(ce.CARD_SELECT_BLOCK).block == B.CardSelect
     assert _core.decode_action(ce.DECLINE_ACTION).block == B.Decline
     assert _core.decode_action(ce.NEOW_BLESSING_BLOCK).block == B.NeowBlessing
-    # The last index is the chest's, appended last (treasure-room.md, C2).
-    assert ce.OPEN_CHEST_ACTION == ce.NUM_ACTIONS - 1
     assert _core.decode_action(ce.OPEN_CHEST_ACTION).block == B.OpenChest
+    # The last block is potion selection, appended last (run-env.md, R1).
+    assert _core.decode_action(ce.POTION_SELECT_BLOCK).block == B.PotionSelect
+    assert _core.decode_action(ce.NUM_ACTIONS - 1).block == B.PotionSelect
 
 
 def test_every_action_round_trips_through_encode_and_decode():

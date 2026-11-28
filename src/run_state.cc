@@ -321,6 +321,16 @@ std::vector<int> RunState::purgeable_card_indices() const {
 namespace {
 
 // May the front choice take this copy?
+// A service grid (run-env.md R2): the shop's removal and Toke remove one
+// card, Smith upgrades one. Which cards each may take is choice_can_take's.
+PendingDeckChoice service_grid(DeckChoiceService service) {
+  const DeckChoicePurpose purpose = service == DeckChoiceService::Smith
+                                        ? DeckChoicePurpose::Upgrade
+                                        : DeckChoicePurpose::Remove;
+  return PendingDeckChoice{purpose, RelicId::BurningBlood, 1, {}, std::nullopt,
+                           false, std::nullopt, service};
+}
+
 bool choice_can_take(const PendingDeckChoice& choice, const Card& card) {
   if (choice.purpose == DeckChoicePurpose::Bottle) {
     return bottle_can_take(card, bottle_of(choice.relic));
@@ -346,10 +356,12 @@ bool choice_can_take(const PendingDeckChoice& choice, const Card& card) {
     return upgrade_card_in_place(probe);
   }
   // Remove, Transform, Offer, Store: getPurgeableCards. A relic's keeps
-  // bottled cards (Empty Cage, Astrolabe); an event's wraps it in
-  // getGroupWithoutBottledCards.
+  // bottled cards (Empty Cage, Astrolabe); an event's, the shop's removal and
+  // Toke wrap it in getGroupWithoutBottledCards.
   if (!is_purgeable(card)) return false;
-  return !choice.event.has_value() || card.bottle == Bottle::None;
+  const bool keeps_bottled =
+      !choice.event.has_value() && choice.service == DeckChoiceService::None;
+  return keeps_bottled || card.bottle == Bottle::None;
 }
 
 }  // namespace
@@ -385,6 +397,24 @@ bool RunState::resolve_deck_choice(CardId id) {
     }
   }
   if (pick < 0) return false;
+
+  // A service grid runs the service on the chosen copy: off the queue first,
+  // because each service refuses while a choice is open.
+  if (choice.service != DeckChoiceService::None) {
+    const DeckChoiceService service = choice.service;
+    pending_deck_choices.erase(pending_deck_choices.begin());
+    switch (service) {
+      case DeckChoiceService::ShopRemoval:
+        return buy_card_removal(pick);
+      case DeckChoiceService::Smith:
+        return rest_smith(pick);
+      case DeckChoiceService::Toke:
+        return rest_toke(pick);
+      case DeckChoiceService::None:
+        break;
+    }
+    return false;
+  }
 
   if (choice.purpose == DeckChoicePurpose::Duplicate) {
     // makeStatEquivalentCopy with the bottle flags cleared, then obtained, so
@@ -431,6 +461,13 @@ bool RunState::resolve_deck_choice(CardId id) {
     leave_room_after_deck_choice = false;
     leave_room();
   }
+  return true;
+}
+
+bool RunState::cancel_deck_choice() {
+  if (pending_deck_choices.empty()) return false;
+  if (!pending_deck_choices.front().cancellable()) return false;
+  pending_deck_choices.erase(pending_deck_choices.begin());
   return true;
 }
 
@@ -667,7 +704,7 @@ bool RunState::obtain_relic(RelicId id) {
       } else {
         pending_deck_choices.push_back(
             PendingDeckChoice{purpose, id, picks, {}, std::nullopt, false,
-                              std::nullopt});
+                              std::nullopt, DeckChoiceService::None});
       }
       break;
     }
@@ -757,7 +794,8 @@ bool RunState::obtain_relic(RelicId id) {
       if (!master_deck.empty()) {
         pending_deck_choices.push_back(
             PendingDeckChoice{DeckChoicePurpose::Duplicate, id, 1, {},
-                              std::nullopt, false, std::nullopt});
+                              std::nullopt, false, std::nullopt,
+                              DeckChoiceService::None});
       }
       break;
 
@@ -843,10 +881,11 @@ bool RunState::obtain_potion(PotionId id) {
   return true;
 }
 
-void RunState::discard_potion(int index) {
-  if (has_pending_deck_choice() || potions_locked()) return;
-  if (index < 0 || index >= static_cast<int>(potions.size())) return;
+bool RunState::discard_potion(int index) {
+  if (has_pending_deck_choice() || potions_locked()) return false;
+  if (index < 0 || index >= static_cast<int>(potions.size())) return false;
   potions.erase(potions.begin() + index);
+  return true;
 }
 
 bool RunState::potions_locked() const {
@@ -904,33 +943,38 @@ void RunState::offer_potion_rewards(const std::vector<PotionId>& offered) {
   pending_potion_rewards = all;
 }
 
-void RunState::take_potion_reward(int index) {
-  if (has_pending_deck_choice()) return;
+bool RunState::take_potion_reward(int index) {
+  if (has_pending_deck_choice()) return false;
   if (index < 0 || index >= static_cast<int>(pending_potion_rewards.size())) {
-    return;
+    return false;
   }
   // claimReward returns false on a full belt and the reward stays.
-  if (!obtain_potion(pending_potion_rewards[index])) return;
+  if (!obtain_potion(pending_potion_rewards[index])) return false;
   pending_potion_rewards.erase(pending_potion_rewards.begin() + index);
+  return true;
 }
 
-void RunState::close_potion_rewards() { pending_potion_rewards.clear(); }
+bool RunState::close_potion_rewards() {
+  if (pending_potion_rewards.empty()) return false;
+  pending_potion_rewards.clear();
+  return true;
+}
 
 void RunState::heal(int amount) {
   if (amount <= 0) return;
   hp = std::min(max_hp, hp + amount);
 }
 
-void RunState::drink_potion(int index) {
+bool RunState::drink_potion(int index) {
   if (phase == Phase::Combat || has_pending_deck_choice() || potions_locked()) {
-    return;
+    return false;
   }
-  if (index < 0 || index >= static_cast<int>(potions.size())) return;
+  if (index < 0 || index >= static_cast<int>(potions.size())) return false;
   const PotionId id = potions[index];
   // AbstractPotion.canUse is combat-only; these three override it.
   if (id != PotionId::BloodPotion && id != PotionId::FruitJuice &&
       id != PotionId::EntropicBrew) {
-    return;
+    return false;
   }
 
   // PotionPopUp: the potion's use, every relic's onUsePotion, then the slot
@@ -961,6 +1005,7 @@ void RunState::drink_potion(int index) {
   if (has_relic(RelicId::ToyOrnithopter)) heal(kToyOrnithopterHeal);
   potions.erase(potions.begin() + index);
   for (PotionId p : brewed) obtain_potion(p);
+  return true;
 }
 
 RelicTier relic_tier_standard(std::mt19937& rng) {
@@ -1347,6 +1392,37 @@ std::vector<int> RunState::smithable_cards() const {
   return indices;
 }
 
+namespace {
+
+bool offers(const std::vector<RestOption>& options, RestOption option) {
+  return std::find(options.begin(), options.end(), option) != options.end();
+}
+
+}  // namespace
+
+// The grids open over the campfire, and not while a Dream Catcher reward
+// waits after resting: that rest site has already been used.
+bool RunState::open_smith() {
+  if (has_pending_deck_choice() || !card_reward.empty()) return false;
+  if (!offers(rest_options(), RestOption::Smith)) return false;
+  pending_deck_choices.push_back(service_grid(DeckChoiceService::Smith));
+  return true;
+}
+
+bool RunState::open_toke() {
+  if (has_pending_deck_choice() || !card_reward.empty()) return false;
+  if (!offers(rest_options(), RestOption::Toke)) return false;
+  pending_deck_choices.push_back(service_grid(DeckChoiceService::Toke));
+  return true;
+}
+
+bool RunState::leave_campfire() {
+  if (has_pending_deck_choice() || !card_reward.empty()) return false;
+  if (phase != Phase::Rest || !rest_options().empty()) return false;
+  leave_room();
+  return true;
+}
+
 std::vector<RestOption> RunState::rest_options() const {
   std::vector<RestOption> options;
   if (phase != Phase::Rest) return options;
@@ -1366,7 +1442,13 @@ std::vector<RestOption> RunState::rest_options() const {
   if (has_relic(RelicId::Girya) && girya_uses() < kGiryaMaxUses) {
     options.push_back(RestOption::Lift);
   }
-  if (has_relic(RelicId::PeacePipe) && !master_deck.empty()) {
+  // PeacePipe.addCampfireOption: usable while getGroupWithoutBottledCards(
+  // getPurgeableCards()) is not empty. A deck of only bottled cards and Curse
+  // of the Bell has nothing Toke could take.
+  if (has_relic(RelicId::PeacePipe) &&
+      std::any_of(master_deck.begin(), master_deck.end(), [](const Card& c) {
+        return is_purgeable(c) && c.bottle == Bottle::None;
+      })) {
     options.push_back(RestOption::Toke);
   }
   if (has_relic(RelicId::Shovel)) options.push_back(RestOption::Dig);
@@ -1381,10 +1463,10 @@ int RunState::girya_uses() const {
   return 0;
 }
 
-void RunState::rest_heal() {
-  if (has_pending_deck_choice()) return;
-  if (phase != Phase::Rest) return;
-  if (has_relic(RelicId::CoffeeDripper)) return;  // not an option at all
+bool RunState::rest_heal() {
+  if (has_pending_deck_choice()) return false;
+  if (phase != Phase::Rest) return false;
+  if (has_relic(RelicId::CoffeeDripper)) return false;  // not an option at all
 
   int healed = static_cast<int>(static_cast<float>(max_hp) * kRestHealFraction);
   // Regal Pillow: a FLAT extra 15, added after the percentage rather than
@@ -1399,26 +1481,28 @@ void RunState::rest_heal() {
   // reward screen the way a fight does.
   if (has_relic(RelicId::DreamCatcher)) {
     generate_card_reward(RewardSource::Monster);
-    return;  // leave_room happens when the reward is taken or skipped
+    return true;  // leave_room happens when the reward is taken or skipped
   }
   leave_room();
+  return true;
 }
 
-void RunState::rest_smith(int index) {
-  if (has_pending_deck_choice()) return;
-  if (phase != Phase::Rest) return;
-  if (has_relic(RelicId::FusionHammer)) return;
-  if (index < 0 || index >= static_cast<int>(master_deck.size())) return;
+bool RunState::rest_smith(int index) {
+  if (has_pending_deck_choice()) return false;
+  if (phase != Phase::Rest) return false;
+  if (has_relic(RelicId::FusionHammer)) return false;
+  if (index < 0 || index >= static_cast<int>(master_deck.size())) return false;
   // Mutates the master deck directly: a campfire smith is permanent and never
   // passes through a fight, which is why it needs no write-back machinery.
-  if (!upgrade_card_in_place(master_deck[index])) return;
+  if (!upgrade_card_in_place(master_deck[index])) return false;
   leave_room();
+  return true;
 }
 
-void RunState::rest_lift() {
-  if (has_pending_deck_choice()) return;
-  if (phase != Phase::Rest) return;
-  if (!has_relic(RelicId::Girya) || girya_uses() >= kGiryaMaxUses) return;
+bool RunState::rest_lift() {
+  if (has_pending_deck_choice()) return false;
+  if (phase != Phase::Rest) return false;
+  if (!has_relic(RelicId::Girya) || girya_uses() >= kGiryaMaxUses) return false;
 
   // The counter IS the Strength. Girya grants "1 Strength at the start of every
   // combat" per Lift used, so the relic's run-scoped counter is read at combat
@@ -1427,22 +1511,24 @@ void RunState::rest_lift() {
     if (r.id == RelicId::Girya) ++r.counter;
   }
   leave_room();
+  return true;
 }
 
-void RunState::rest_toke(int index) {
-  if (has_pending_deck_choice()) return;
-  if (phase != Phase::Rest) return;
-  if (!has_relic(RelicId::PeacePipe)) return;
+bool RunState::rest_toke(int index) {
+  if (has_pending_deck_choice()) return false;
+  if (phase != Phase::Rest) return false;
+  if (!has_relic(RelicId::PeacePipe)) return false;
   // A refused removal does not consume the rest site: in StS the card simply
   // cannot be picked on the Toke screen, so the option is still there.
-  if (!remove_card_from_deck(index)) return;
+  if (!remove_card_from_deck(index)) return false;
   leave_room();
+  return true;
 }
 
-void RunState::rest_dig() {
-  if (has_pending_deck_choice()) return;
-  if (phase != Phase::Rest) return;
-  if (!has_relic(RelicId::Shovel)) return;
+bool RunState::rest_dig() {
+  if (has_pending_deck_choice()) return false;
+  if (phase != Phase::Rest) return false;
+  if (!has_relic(RelicId::Shovel)) return false;
 
   // Dig gives a relic on the standard tier roll, the same distribution an elite
   // pays — NOT the chest's size-based one (§4.0.1), which is a different
@@ -1454,6 +1540,7 @@ void RunState::rest_dig() {
     obtain_relic(*drawn);
   }
   leave_room();
+  return true;
 }
 
 namespace {
@@ -1769,17 +1856,17 @@ bool RunState::shop_is_covered() const {
          (!pending_potion_rewards.empty() || !card_reward.empty());
 }
 
-void RunState::buy_relic(int index) {
-  if (has_pending_deck_choice() || shop_is_covered()) return;
-  if (phase != Phase::Shop) return;
-  if (index < 0 || index >= static_cast<int>(shop_relics.size())) return;
+bool RunState::buy_relic(int index) {
+  if (has_pending_deck_choice() || shop_is_covered()) return false;
+  if (phase != Phase::Shop) return false;
+  if (index < 0 || index >= static_cast<int>(shop_relics.size())) return false;
   ShopRelic& offer = shop_relics[index];
-  if (offer.sold || gold < offer.price) return;
+  if (offer.sold || gold < offer.price) return false;
 
   // Acquire FIRST, then charge. obtain_relic refuses a relic already held, and
   // paying before checking would take the gold and the slot in exchange for
   // nothing.
-  if (!obtain_relic(offer.id)) return;
+  if (!obtain_relic(offer.id)) return false;
   spend_gold(offer.price);
 
   // StoreRelic.purchaseRelic: applyDiscount(0.5, true) over the whole shelf,
@@ -1804,33 +1891,35 @@ void RunState::buy_relic(int index) {
   } else {
     offer.sold = true;
   }
+  return true;
 }
 
-void RunState::buy_potion(int index) {
-  if (has_pending_deck_choice() || shop_is_covered()) return;
-  if (phase != Phase::Shop) return;
-  if (index < 0 || index >= static_cast<int>(shop_potions.size())) return;
+bool RunState::buy_potion(int index) {
+  if (has_pending_deck_choice() || shop_is_covered()) return false;
+  if (phase != Phase::Shop) return false;
+  if (index < 0 || index >= static_cast<int>(shop_potions.size())) return false;
   ShopPotion& offer = shop_potions[index];
-  if (offer.sold || gold < offer.price) return;
+  if (offer.sold || gold < offer.price) return false;
 
   // Acquire FIRST, then charge — and let obtain_potion be the single authority
   // on whether it can be. Re-checking only the full-belt case inline would miss
   // Sozu, and a Sozu run would pay for potions it can never receive.
-  if (!obtain_potion(offer.id)) return;
+  if (!obtain_potion(offer.id)) return false;
   spend_gold(offer.price);
   if (has_relic(RelicId::TheCourier)) {
     restock_potion(index);
   } else {
     offer.sold = true;
   }
+  return true;
 }
 
-void RunState::buy_card(int index) {
-  if (has_pending_deck_choice() || shop_is_covered()) return;
-  if (phase != Phase::Shop) return;
-  if (index < 0 || index >= static_cast<int>(shop_cards.size())) return;
+bool RunState::buy_card(int index) {
+  if (has_pending_deck_choice() || shop_is_covered()) return false;
+  if (phase != Phase::Shop) return false;
+  if (index < 0 || index >= static_cast<int>(shop_cards.size())) return false;
   ShopItem& item = shop_cards[index];
-  if (item.sold || gold < item.price) return;
+  if (item.sold || gold < item.price) return false;
 
   spend_gold(item.price);
   // add_card mints the uid: the card acquires identity when bought, not when
@@ -1842,6 +1931,7 @@ void RunState::buy_card(int index) {
     item.sold = true;
   }
   add_card(bought);
+  return true;
 }
 
 void RunState::restock_card(int index) {
@@ -1919,25 +2009,42 @@ void RunState::restock_potion(int index) {
   offer.sold = false;
 }
 
-void RunState::buy_card_removal(int deck_index) {
-  if (has_pending_deck_choice() || shop_is_covered()) return;
-  if (phase != Phase::Shop) return;
-  if (shop_remove_price < 0 || gold < shop_remove_price) return;
+bool RunState::buy_card_removal(int deck_index) {
+  if (has_pending_deck_choice() || shop_is_covered()) return false;
+  if (phase != Phase::Shop) return false;
+  if (shop_remove_price < 0 || gold < shop_remove_price) return false;
 
   // The card leaves BEFORE the gold does. A refused removal — Curse of the
   // Bell, or an index off the end — must not charge for nothing, and must
   // leave the shop's one removal still unspent.
-  if (!remove_card_from_deck(deck_index)) return;
+  if (!remove_card_from_deck(deck_index)) return false;
 
   spend_gold(shop_remove_price);
   ++shop_remove_count;
   // One removal per shop; the next one costs more, for the rest of the run.
   shop_remove_price = -1;
+  return true;
 }
 
-void RunState::leave_shop() {
-  if (has_pending_deck_choice() || shop_is_covered()) return;
-  if (phase != Phase::Shop) return;
+bool RunState::can_open_card_removal() const {
+  if (has_pending_deck_choice() || shop_is_covered()) return false;
+  if (phase != Phase::Shop) return false;
+  if (shop_remove_price < 0 || gold < shop_remove_price) return false;
+  const PendingDeckChoice grid = service_grid(DeckChoiceService::ShopRemoval);
+  return std::any_of(
+      master_deck.begin(), master_deck.end(),
+      [&grid](const Card& c) { return choice_can_take(grid, c); });
+}
+
+bool RunState::open_card_removal() {
+  if (!can_open_card_removal()) return false;
+  pending_deck_choices.push_back(service_grid(DeckChoiceService::ShopRemoval));
+  return true;
+}
+
+bool RunState::leave_shop() {
+  if (has_pending_deck_choice() || shop_is_covered()) return false;
+  if (phase != Phase::Shop) return false;
   // All three shelves, not just the cards: the header documents the whole block
   // as empty outside Phase::Shop, and anything reading it later — the v2
   // observation's shop slots, a serializer, the renderer — would otherwise see
@@ -1946,6 +2053,7 @@ void RunState::leave_shop() {
   shop_relics.clear();
   shop_potions.clear();
   leave_room();
+  return true;
 }
 
 RoomType RunState::resolve_unknown_room() {
@@ -2143,14 +2251,14 @@ void RunState::enter_room(RoomType room, bool unknown_node) {
   }
 }
 
-void RunState::choose_path(int chosen_column) {
-  if (is_terminal()) return;
-  if (phase != Phase::Map) return;
-  if (has_pending_deck_choice()) return;
+bool RunState::choose_path(int chosen_column) {
+  if (is_terminal()) return false;
+  if (phase != Phase::Map) return false;
+  if (has_pending_deck_choice()) return false;
 
   const std::vector<int> options = available_paths();
   if (std::find(options.begin(), options.end(), chosen_column) == options.end()) {
-    return;
+    return false;
   }
 
   // A Wing Boots charge goes only on a move no edge allows: the click handler
@@ -2173,6 +2281,7 @@ void RunState::choose_path(int chosen_column) {
   if (unknown_node) room = resolve_unknown_room();
 
   enter_room(room, unknown_node);
+  return true;
 }
 
 CombatSetup RunState::combat_setup() {
@@ -2537,29 +2646,31 @@ void RunState::queue_card_reward(std::vector<Card> reward) {
   }
 }
 
-void RunState::take_card_reward(int index) {
-  if (has_pending_deck_choice()) return;
-  if (index < 0 || index >= static_cast<int>(card_reward.size())) return;
+bool RunState::take_card_reward(int index) {
+  if (has_pending_deck_choice()) return false;
+  if (index < 0 || index >= static_cast<int>(card_reward.size())) return false;
   // add_card is what mints the uid — the card acquires identity at the moment
   // it becomes the player's, not when it was offered.
   add_card(card_reward[index]);
   skip_card_reward();
+  return true;
 }
 
-void RunState::take_max_hp_instead() {
-  if (has_pending_deck_choice()) return;
-  if (!has_relic(RelicId::SingingBowl)) return;
-  if (card_reward.empty()) return;
+bool RunState::take_max_hp_instead() {
+  if (has_pending_deck_choice()) return false;
+  if (!has_relic(RelicId::SingingBowl)) return false;
+  if (card_reward.empty()) return false;
   // gain_max_hp heals by the same amount, which is the `true` in StS's
   // increaseMaxHp(2, true). Outside combat, so Magic Flower does not apply.
   gain_max_hp(kSingingBowlMaxHp);
   // Then the reward closes exactly as a skip does — the button removes the card
   // reward from the screen — so a Prayer Wheel's second screen still follows.
   skip_card_reward();
+  return true;
 }
 
-void RunState::skip_card_reward() {
-  if (has_pending_deck_choice()) return;
+bool RunState::skip_card_reward() {
+  if (has_pending_deck_choice()) return false;
   card_reward.clear();
 
   // Prayer Wheel's extra reward is a separate reward, not more cards on the
@@ -2569,11 +2680,12 @@ void RunState::skip_card_reward() {
   if (!queued_card_rewards.empty()) {
     card_reward = std::move(queued_card_rewards.front());
     queued_card_rewards.erase(queued_card_rewards.begin());
-    return;
+    return true;
   }
   // Orrery's screen sits over the shop; closing it leaves the player there.
-  if (phase == Phase::Shop) return;
+  if (phase == Phase::Shop) return true;
   leave_room();
+  return true;
 }
 
 void RunState::leave_room() {
@@ -3002,7 +3114,7 @@ DeckCardRarity deck_card_rarity(CardId id) {
 
 bool RunState::queue_event_deck_choice(DeckChoicePurpose purpose) {
   PendingDeckChoice choice{purpose, RelicId::BurningBlood, 1, {}, event.id,
-                           false, std::nullopt};
+                           false, std::nullopt, DeckChoiceService::None};
   const bool any = std::any_of(
       master_deck.begin(), master_deck.end(),
       [&choice](const Card& card) { return choice_can_take(choice, card); });
@@ -3597,7 +3709,8 @@ std::vector<Card> RunState::roll_neow_colorless_reward(bool rare_only) {
 
 bool RunState::queue_neow_deck_choice(DeckChoicePurpose purpose, int picks) {
   PendingDeckChoice choice{purpose, RelicId::BurningBlood, picks, {},
-                           std::nullopt, /*neow=*/true, std::nullopt};
+                           std::nullopt, /*neow=*/true, std::nullopt,
+                           DeckChoiceService::None};
   std::vector<int> eligible;
   for (const Card& card : master_deck) {
     if (choice_can_take(choice, card)) eligible.push_back(card.uid);

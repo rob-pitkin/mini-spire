@@ -72,7 +72,7 @@ it exists. Sections not listed here have no code behind them yet.
 | 4 | the treasure room's closed chest (Cursed Key) | ✅ `RunState::open_treasure_chest` / `leave_chest_closed` (task #55, `treasure-room.md`) |
 | 8 | rest sites (rest / smith) | ✅ `run_state.cc` |
 | 5 | the v2 observation | ❌ — `CombatEnv` emits its combat observation, 4,111 floats (`CombatEnv.OBS_SIZE`), not this layout. §5.2's table was sized on v1.0.0's 1,772-float prefix and needs a recount against it (task #9) |
-| 6 | entity-indexed actions | ✅ the layout and the combat block (`kActionBlocks`, `encode_action`; the option-slot channel went in `a9198af`). The run-layer blocks have no dispatch or mask yet (task #9) |
+| 6 | entity-indexed actions | ✅ the layout and the combat block (`kActionBlocks`, `encode_action`; the option-slot channel went in `a9198af`). The run layer's mask and dispatch: `src/run_loop.{h,cc}` (task #9, `run-env.md` step 1) |
 | 7 | run reward | ❌ |
 
 Nothing in the run layer is exposed to Python yet: `RunState` has no bindings and
@@ -88,7 +88,7 @@ no Gymnasium surface, so it is exercised only by `ctest`.
 | `EVENTS` | 25 |
 | `EVENT_OPTIONS` | 56 (§6.3) |
 | **observation** | **4,141 floats** as designed in §5.2 (2.34× v1.0.0), pending the recount in the row above |
-| **action space** | **8,633** (78% of it the combat card × cost × target block, §6.5; 2,135 before the cost dimension) |
+| **action space** | **8,661** (78% of it the combat card × cost × target block, §6.5; 2,135 before the cost dimension) |
 
 Every one of these is **Act 1-reachable content only** — no reserved indices for
 acts 2–3 (§5.1 rule 5).
@@ -1295,7 +1295,7 @@ run-content generation rather than only for counting.
 | 15 | map column | 7 | current column; the floor is already in §6 |
 | 16 | boss identity | 3 | one-hot — Act 1 has exactly 3 bosses (Slime Boss, Hexaghost, The Guardian); visible from floor 1 |
 | 17 | current event | **25** | one-hot over reachable Act 1 events (§5.1); zero outside `event` |
-| 18 | pending purpose | **~6** | which card-selection purpose is live (§6.1) |
+| 18 | pending purpose | **~6** | which card-selection purpose is live (§6.1). Its values follow from which grids can be open (`run-env.md` R2, R3), and it is sized in that document's step 2 |
 | 19 | offer prices | 270+140+33 = **443** | see §5.9 |
 | 20 | Neow blessings | 19 + 4 = **23** | the 19 bonuses offered (multi-hot), and slot 2's drawback (one-hot of 4); zero outside `neow`. The amounts follow from the player block's HP and Max HP. Recorded for task #9, not built (`neow.md` N6) |
 | 21 | closed chest | **3** | one-hot of the waiting chest's size (small, medium, large), the part of a closed chest a human sees; zero unless a chest waits (Cursed Key, §4). Recorded for task #9, not built (`treasure-room.md` §4.5) |
@@ -1565,21 +1565,24 @@ every state, forever — never "the *k*th option offered".
 | potion: discard | **33** | |
 | event option | **56** | globally-enumerated option id (§6.3); 58 until Rob E4, 2026-10-22 |
 | rest option | **5** | rest, smith, lift, toke, dig — **no recall**, it is Act 4 content and would be a dead index (§5.1 rule 5) |
-| purpose selection | **~6** | choose *why* a card list opens (§6.1) |
+| purpose selection | **1** | open the shop's card removal (§6.1; 6 until `run-env.md` R3, Rob 2026-11-28) |
 | take Max HP instead | 1 | Singing Bowl |
-| decline / skip / leave | 1 | |
+| decline / skip / leave | 1 | the run's one proceed action: skip a card reward, proceed past a potion screen, leave a shop or a campfire with nothing usable, cancel a cancellable grid, leave a chest closed, and in combat decline an optional choice (`run-env.md` §2.7). There is no separate proceed action (Rob, 2026-11-28) |
 | neow blessing | **19** | one per Neow bonus, which names its slot (§4.4, `neow.md` N2). Appended after decline, so no earlier index moved |
-| open chest | 1 | open the chest Cursed Key holds closed (§4, `treasure-room.md` C2). Leaving it closed is decline. Appended last |
+| open chest | 1 | open the chest Cursed Key holds closed (§4, `treasure-room.md` C2). Leaving it closed is decline |
+| potion selection | **33** | claim potion *p* from a reward screen, or buy it in a shop (`run-env.md` R1). Appended last |
 
-**Total = 8,633** actions (8,632 before the chest action; 8,613 before the Neow
+**Total = 8,661** actions (8,633 before the purpose block shrank to 1 and the
+potion block was added; 8,632 before the chest action; 8,613 before the Neow
 block; 8,615 until the event block lost two dead ids, §6.3).
 
 Of that, **6,750 (78%) is the combat card×cost×target block**. It was 1,350
 (card × target) until §6.5 added the cost dimension; the action count was 2,135
-then. Everything the run layer adds comes to **802** plus the card-selection
-block's cost dimension: 105 + 270 + 140 + 165 + 33 + 56 + 5 + 6 + 1 + 1 + 19 + 1
-(801 before the chest action, 782 before the Neow block; this line once said
-786, which did not sum from the table). Width is cheap: the mask walks the hand and the option
+then. Everything the run layer adds comes to **830** plus the card-selection
+block's cost dimension: 105 + 270 + 140 + 165 + 33 + 56 + 5 + 1 + 1 + 1 + 19 + 1
++ 33 (802 before `run-env.md` R1 and R3, 801 before the chest action, 782
+before the Neow block; this line once said 786, which did not sum from the
+table). Width is cheap: the mask walks the hand and the option
 list, never the action space (`decision-points.md` §3).
 
 ### 6.1 The purpose collision
@@ -1614,6 +1617,14 @@ This is better than the alternatives on every axis that matters:
 **Observation requirement:** a `pending_purpose` one-hot (~6 values) so the agent
 can tell *why* the card list is open. Without it, "choose a card to remove" and
 "choose a card to upgrade" alias — §1.1. This is cheap and mandatory.
+
+**Amended (Rob, 2026-11-28, `run-env.md` R2 and R3): one purpose action.** The
+game's own menus choose most purposes. Buying a card is one click on it. Smith
+and Toke are rest options, each opening a grid that can be cancelled, as
+StS's `canCancel = true` grids are. Neow and the events choose through their
+own options. That leaves the shop's card-removal service as the one purpose a
+run selects by a purpose action. The two-phase principle is unchanged: the
+removal grid opens first, and then card selection resolves unambiguously.
 
 ### 6.2 The positional option-slot channel is superseded
 
@@ -2308,6 +2319,7 @@ implement the spec.
 | 29 | A run starts with 0 gold | **99** (§2, task #69) | Decompiled `Ironclad.getLoadout`. Not a spec decision: `RunState::gold` defaulted to 0 and no doc stated an amount. |
 | 30 | `treasure` is a pass-through because "the player has no choice" (§4) | **the player can always leave a chest closed**; it pays only with Cursed Key held, so the room waits for that decision then (§4, `treasure-room.md`, task #55) | Decompiled `TreasureRoom`: the room is `COMPLETE` from construction, so the proceed button never waited on the chest. The ruling's conclusion held for every case but Cursed Key, whose gap was recorded (`curse-effects.md` D3) while Cursed Key was unobtainable. |
 | 31 | A chest pays its size's fixed gold: 25, 50 or 75 (§4.0.1) | **`Math.round(random(0.9, 1.1) × GOLD_AMT)`**: 23–27, 45–55, 68–82 (§4.0.1, task #70) | Decompiled `AbstractChest.open`; wiki.gg's Chest page agrees. Row 23's wiki check confirmed the gold chances and the shared roll, not the amounts. Found sourcing #55. |
+| 32 | Card selection serves ~6 purposes chosen by a purpose action (§6.1) | **one purpose action**, the shop's card removal; Smith and Toke are rest options that open cancellable grids (§6.1, `run-env.md` R2–R3) | Found mapping each run decision to an action (task #9). The game's own UI separates buying (a click on the card) from removal (a grid), and the campfire and events already have menus. Shrinking the block renumbered the last four blocks, free while nothing has trained on the layout. |
 
 ### Standing traps
 

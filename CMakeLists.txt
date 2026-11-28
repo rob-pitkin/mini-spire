@@ -20,6 +20,7 @@ add_library(minispire
   src/event.cc
   src/map.cc
   src/neow.cc
+  src/run_loop.cc
   src/potion.cc
   src/relic.cc
   src/query.cc
@@ -81,6 +82,7 @@ if(MINISPIRE_BUILD_TESTS AND NOT SKBUILD)
     tests/test_map.cc
     tests/test_neow.cc
     tests/test_treasure_room.cc
+    tests/test_run_loop.cc
     tests/test_path_choice.cc
     tests/test_rest_site.cc
     tests/test_relic_potion.cc

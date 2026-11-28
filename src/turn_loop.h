@@ -135,13 +135,14 @@ CombatState start_v1_combat(uint32_t seed);
 // │ potion: discard         │    33 │                                       │
 // │ event option            │    56 │ globally enumerated option id         │
 // │ rest option             │     5 │ rest, smith, lift, toke, dig          │
-// │ purpose selection       │     6 │ choose WHY a card list opens (§6.1)   │
+// │ purpose selection       │     1 │ open the shop's card removal (§6.1)   │
 // │ take Max HP instead     │     1 │ Singing Bowl                          │
 // │ decline / skip          │     1 │                                       │
 // │ neow blessing           │    19 │ one per NeowBonus (neow.md N2)        │
 // │ open chest              │     1 │ a chest Cursed Key held closed        │
+// │ potion selection        │    33 │ claim a potion reward, or buy one     │
 // └─────────────────────────┴───────┴───────────────────────────────────────┘
-//                                     = 8,633
+//                                     = 8,661
 //
 // THE POSITIONAL OPTION-SLOT CHANNEL IS GONE (§6.2). v1.0.0 indexed a choice by
 // RANK — "the 3rd card offered" — which meant the same index meant different
@@ -163,7 +164,11 @@ inline constexpr int kNumMapNodes = kMapWidth * kMapHeight;  // 105
 // §6.3, counted: one per EventOption (event.h), which event.cc asserts. 58
 // until one-option screens advanced on their own (Rob E4, events.md §3.2).
 inline constexpr int kNumEventOptions = 56;
-inline constexpr int kNumPurposes = 6;                       // §6.1
+// The purposes a run chooses before a card grid opens (§6.1). One: the shop's
+// card removal. Buying a card is one click on it, Smith and Toke are rest
+// options, and Neow and the events choose through their own menus
+// (run-env.md R3, Rob 2026-11-28; it was 6 until then).
+inline constexpr int kNumPurposes = 1;
 // The rest block's width. Declared here rather than reused from run_state.h's
 // kNumRestOptions, because run_state.h includes THIS header — taking it from
 // there would be circular. run_state.h static_asserts the two agree, so they
@@ -190,15 +195,19 @@ inline constexpr int kTakeMaxHpAction = kPurposeBlock + kNumPurposes;
 inline constexpr int kDeclineAction = kTakeMaxHpAction + 1;
 // Neow's blessings, one per NeowBonus (neow.md N2). Appended after Decline
 // rather than placed with the other run blocks, so no index before it moved
-// when it was added (8,613 before).
+// when it was added.
 inline constexpr int kNeowBlessingBlock = kDeclineAction + 1;
 // Open the closed chest (treasure-room.md, Rob C2); leaving it closed is
-// Decline. Appended last for the same reason (8,632 before).
+// Decline. Appended for the same reason.
 inline constexpr int kOpenChestAction = kNeowBlessingBlock + kNumNeowBonuses;
-inline constexpr int kTotalActions = kOpenChestAction + 1;
+// Pick potion p (run-env.md R1): claim it from a reward screen, or buy it in
+// a shop. The screen gives the meaning, as it does for card selection, and the
+// two never meet, because a potion reward screen covers the shop.
+inline constexpr int kPotionSelectBlock = kOpenChestAction + 1;
+inline constexpr int kTotalActions = kPotionSelectBlock + kNumPotions;
 
-static_assert(kTotalActions == 8633,
-              "the v2 action space is 8,633 actions (v2-spec.md §6). If this "
+static_assert(kTotalActions == 8661,
+              "the v2 action space is 8,661 actions (v2-spec.md §6). If this "
               "fires, a block size changed — update the spec table too, do not "
               "just move the number.");
 
@@ -219,8 +228,9 @@ enum class ActionBlock : uint8_t {
   Decline,
   NeowBlessing,
   OpenChest,
+  PotionSelect,
 };
-inline constexpr int kNumActionBlocks = 14;
+inline constexpr int kNumActionBlocks = 15;
 
 // A block is entities × costs × targets, laid out entity-major, then cost, then
 // target: index = first + (entity * costs + cost) * targets + target.
@@ -255,6 +265,7 @@ inline constexpr std::array<ActionBlockSpan, kNumActionBlocks> kActionBlocks = {
     {kDeclineAction, 1, 1, 1},
     {kNeowBlessingBlock, kNumNeowBonuses, 1, 1},
     {kOpenChestAction, 1, 1, 1},
+    {kPotionSelectBlock, kNumPotions, 1, 1},
 }};
 
 // The blocks tile [0, kTotalActions) in order: each starts where the last
