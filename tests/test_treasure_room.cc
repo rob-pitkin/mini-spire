@@ -90,8 +90,9 @@ TEST(TreasureRoom, TheClosedChestShowsTheSizeTheFloorsStreamRolls) {
 }
 
 // What opens is the chest that was shown. A small chest never pays a rare and
-// a large one never a common (§4.0.1), and gold, when paid, is the shown size's
-// amount. Holds for every seed.
+// a large one never a common (§4.0.1), and gold, when paid, is in the shown
+// size's range, which no other size's range overlaps (#70). Holds for every
+// seed.
 TEST(TreasureRoom, TheChestThatOpensIsTheOneShown) {
   for (uint64_t seed = 1; seed <= 40; ++seed) {
     RunState run = before_a_chest({RelicId::CursedKey}, seed);
@@ -105,8 +106,8 @@ TEST(TreasureRoom, TheChestThatOpensIsTheOneShown) {
 
     const int paid = run.gold - gold;
     if (paid > 0) {
-      EXPECT_EQ(paid, kChestGoldAmounts[static_cast<int>(shown)])
-          << "seed " << seed;
+      EXPECT_GE(paid, chest_gold_amount(shown, 0.0f)) << "seed " << seed;
+      EXPECT_LE(paid, chest_gold_amount(shown, 1.0f)) << "seed " << seed;
     }
     ASSERT_GT(run.relics.size(), held) << "seed " << seed;
     const RelicTier tier = relic_tier(run.relics[held].id);

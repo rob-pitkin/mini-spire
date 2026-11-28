@@ -222,6 +222,50 @@ Proposed fix:
   chest rolls, which is the property `open_chest`'s comment states.
 - The changes are kept separate from #55, which does not touch the gold.
 
+### 6.1 As built (#70, 2026-11-28)
+
+The exact distribution, counted over all 2^24 values of `nextFloat` in Java's
+float arithmetic (scratchpad `g70/enum.cc`, session 68fe42ba):
+
+| chest | amounts paid |
+|---|---|
+| small | 23–27, plus 28 on 4 of the 2^24 values |
+| medium | 45–55; 45 and 55 each half as often as 46–54 |
+| large | 68–82, plus 83 on 4 of the 2^24 values |
+
+The ranges are wiki.gg's. The two less obvious details come from the same
+formula:
+
+- **Medium's endpoints:** 45 covers [45, 45.5) and 55 covers [54.5, 55). Each
+  is half a rounding step, so each is half as likely as the amounts between.
+- **The extra 28 and 83:** at the last few `nextFloat` values,
+  `start + nextFloat * span` rounds up to exactly 27.5 or 82.5 in float, and
+  `Math.round` takes that up.
+
+What was built:
+
+- `chest_pays_gold` (a bool) replaces `chest_gold_for_roll`, and
+  `chest_gold_amount(size, unit)` is the amount.
+- `chest_gold_amount` computes the formula one step at a time, so clang cannot
+  fuse the multiply and the add, which Java never does.
+- `open_chest` draws the unit with `uniform_real_distribution<float>` only when
+  the chest pays gold, between the tier roll and Matryoshka's.
+
+Tests:
+
+- `GoldIsTheSizesAmountGiveOrTakeTenPercent`: over a grid of unit draws, every
+  amount in each range occurs and nothing else does.
+- `GoldFollowsRoundedStartPlusUnitTimesSpan`: the bottom, middle and top of
+  each range, and medium's half-width endpoint steps.
+- `MatryoshkaDoesNotChangeWhatTheChestItselfRolls` (existing): holding a
+  charged Matryoshka never changes the gold paid. It caught the mutation that
+  drew the amount after Matryoshka's roll.
+- `TheGoldAmountIsDrawnOnlyWhenGoldIsPaid`: Matryoshka's tier, replayed from
+  the stream, shows whether the gold draw was taken.
+- `TreasureRoom.TheChestThatOpensIsTheOneShown` now checks the gold against
+  the shown size's range. The three ranges, read from `chest_gold_amount` at 0
+  and 1, are 23–28, 45–55 and 68–83, and none overlaps another.
+
 ## 7. Tests (planned)
 
 None of these depend on which chest or relic a draw produced. Each either

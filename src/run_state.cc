@@ -1106,7 +1106,7 @@ RelicTier chest_tier_for_roll(ChestSize size, int roll) {
   return RelicTier::Rare;
 }
 
-int chest_gold_for_roll(ChestSize size, int roll) {
+bool chest_pays_gold(ChestSize size, int roll) {
   // The wiki states the rule directly: a chest gives gold only if it also rolled
   // the LOWEST rarity available to that chest size. Reading gold off the SAME
   // roll as the tier reproduces that exactly, because each size's gold band sits
@@ -1116,8 +1116,23 @@ int chest_gold_for_roll(ChestSize size, int roll) {
   // So for a large chest this is a hard exclusion, not a tendency: a rare from a
   // large chest can never come with gold. Two independent rolls would leave both
   // marginals looking correct and silently break that.
-  const int s = static_cast<int>(size);
-  return roll < kChestGoldChances[s] ? kChestGoldAmounts[s] : 0;
+  return roll < kChestGoldChances[static_cast<int>(size)];
+}
+
+int chest_gold_amount(ChestSize size, float unit) {
+  // Java's float arithmetic one step at a time. Each step rounds to float, as
+  // Java's does, and keeping the multiply and the add in separate statements
+  // stops clang fusing them into one multiply-add, which Java never does.
+  // Fusing would change a result only where start + offset falls within one
+  // float step of a .5. The top of the range is such a place: in StS itself the
+  // last 4 of nextFloat's 2^24 values pay 28 from a small chest and 83 from a
+  // large one (treasure-room.md §6).
+  const float amount =
+      static_cast<float>(kChestGoldAmounts[static_cast<int>(size)]);
+  const float start = amount * 0.9f;
+  const float end = amount * 1.1f;
+  const float offset = unit * (end - start);
+  return gdx_round(start + offset);
 }
 
 namespace {
@@ -1185,15 +1200,19 @@ void RunState::open_chest() {
 
   // ONE roll decides both whether there is gold and which tier the relic is,
   // and the correlation that creates is the mechanic rather than a side effect
-  // (see chest_gold_for_roll).
+  // (see chest_pays_gold).
   const int roll = std::uniform_int_distribution<int>(0, 99)(rng);
 
   // Through gain_gold: a chest's gold is a reward item StS claims with
   // player.gainGold, so Ectoplasm refuses it. This was a bare `gold +=` that
   // Ectoplasm could not see. (No Golden Idol bonus — RewardItem skips it in a
   // TreasureRoom — and gain_gold applies none.)
-  if (const int paid = chest_gold_for_roll(size, roll); paid > 0) {
-    gain_gold(paid);
+  if (chest_pays_gold(size, roll)) {
+    // The amount is drawn only when gold is paid, as AbstractChest.open draws
+    // it, and before Matryoshka's roll below, so holding Matryoshka still
+    // cannot change anything the chest rolls (treasure-room.md §6, #70).
+    const float unit = std::uniform_real_distribution<float>(0.0f, 1.0f)(rng);
+    gain_gold(chest_gold_amount(size, unit));
   }
 
   const RelicTier tier = chest_tier_for_roll(size, roll);

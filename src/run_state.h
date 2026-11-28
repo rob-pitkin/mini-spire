@@ -151,15 +151,24 @@ inline constexpr int kChestSizeChances[] = {50, 33, 17};
 // {common, uncommon} per size; rare is the remainder.
 inline constexpr int kChestTierChances[3][2] = {{75, 25}, {35, 50}, {0, 75}};
 inline constexpr int kChestGoldChances[] = {50, 35, 50};
+// Each size's GOLD_AMT: the middle of what the chest pays, not the amount
+// (chest_gold_amount).
 inline constexpr int kChestGoldAmounts[] = {25, 50, 75};
 
-// A chest's outcome as pure functions of its two rolls (each 0..99). open_chest
-// draws the rolls and calls these; they are exposed so the size, tier and gold
-// rules can be tested over every roll instead of sampled across seeds.
+// A chest's outcome as pure functions of its rolls (each 0..99, and the gold's
+// unit draw). open_chest draws the rolls and calls these; they are exposed so
+// the size, tier and gold rules can be tested over every roll instead of
+// sampled across seeds.
 ChestSize chest_size_for_roll(int size_roll);
 RelicTier chest_tier_for_roll(ChestSize size, int roll);
-// 0 when this roll pays no gold.
-int chest_gold_for_roll(ChestSize size, int roll);
+// Whether this roll pays gold.
+bool chest_pays_gold(ChestSize size, int roll);
+// What a paying chest pays, for a unit draw in [0, 1): AbstractChest.open's
+// Math.round(treasureRng.random(GOLD_AMT * 0.9f, GOLD_AMT * 1.1f)), where
+// random(start, end) is start + nextFloat() * (end - start). Small 23–27,
+// medium 45–55 (45 and 55 at half the weight of the rest), large 68–82
+// (treasure-room.md §6, #70).
+int chest_gold_amount(ChestSize size, float unit);
 
 // A run's opening gold: Ironclad.getLoadout's CharSelectInfo(…, 80, 80, 0, 99,
 // 5, …), which AbstractPlayer.initializeClass reads as `gold = info.gold`

@@ -552,11 +552,21 @@ distribution — sets everything else.
 
 | Size | chance | relic C/U/R | gold chance | gold |
 |------|--------|-------------|-------------|------|
-| Small | 50% | 75 / 25 / 0 | 50% | 25 |
-| Medium | 33% | 35 / 50 / 15 | 35% | 50 |
-| Large | 17% | 0 / 75 / 25 | 50% | 75 |
+| Small | 50% | 75 / 25 / 0 | 50% | 23–27 |
+| Medium | 33% | 35 / 50 / 15 | 35% | 45–55 |
+| Large | 17% | 0 / 75 / 25 | 50% | 68–82 |
 
 So a large chest can never give a common and a small can never give a rare.
+
+**The gold is a range (corrected 2026-11-28, task #70).** `AbstractChest.open`
+pays `Math.round(treasureRng.random(GOLD_AMT * 0.9f, GOLD_AMT * 1.1f))`, with
+`GOLD_AMT` 25 / 50 / 75, and wiki.gg's Chest page lists the same three ranges.
+Counted over all 2^24 values of `nextFloat` in Java's float arithmetic: a medium
+chest's 45 and 55 come up half as often as 46–54, because each covers half a
+rounding step, and the last 4 values pay 28 from a small chest and 83 from a
+large one. The engine computes the same expression (`chest_gold_amount`). It
+draws the amount only when the chest pays gold, on the chest's stream after the
+tier roll and before Matryoshka's (`treasure-room.md` §6).
 
 **This is NOT the 50/33/17 used by elites** (§4.2). The two are easy to conflate
 — they share the numbers 50/33/17, but there they are *sizes*, not tiers. The
@@ -2297,6 +2307,7 @@ implement the spec.
 | 28 | Neow's no-op `r.random(0, 0)` must be drawn or the stream desynchronises | **not drawn** (§4.4, `neow.md` N4) | True only of a bit-exact `java.util.Random` port. The engine's `mt19937` streams never line up with StS's. |
 | 29 | A run starts with 0 gold | **99** (§2, task #69) | Decompiled `Ironclad.getLoadout`. Not a spec decision: `RunState::gold` defaulted to 0 and no doc stated an amount. |
 | 30 | `treasure` is a pass-through because "the player has no choice" (§4) | **the player can always leave a chest closed**; it pays only with Cursed Key held, so the room waits for that decision then (§4, `treasure-room.md`, task #55) | Decompiled `TreasureRoom`: the room is `COMPLETE` from construction, so the proceed button never waited on the chest. The ruling's conclusion held for every case but Cursed Key, whose gap was recorded (`curse-effects.md` D3) while Cursed Key was unobtainable. |
+| 31 | A chest pays its size's fixed gold: 25, 50 or 75 (§4.0.1) | **`Math.round(random(0.9, 1.1) × GOLD_AMT)`**: 23–27, 45–55, 68–82 (§4.0.1, task #70) | Decompiled `AbstractChest.open`; wiki.gg's Chest page agrees. Row 23's wiki check confirmed the gold chances and the shared roll, not the amounts. Found sourcing #55. |
 
 ### Standing traps
 

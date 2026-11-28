@@ -1491,18 +1491,15 @@ TEST(Chest, TierRespectsChestSizeBounds) {
 }
 
 // Gold only with the size's LOWEST tier (the wiki's rule, and the reason one
-// roll decides both), always the size's own amount, and on some rolls but not
-// all.
+// roll decides both), and on some rolls but not all.
 TEST(Chest, GoldComesOnlyWithTheLowestTier) {
   for (ChestSize size : {ChestSize::Small, ChestSize::Medium, ChestSize::Large}) {
     const RelicTier lowest =
         size == ChestSize::Large ? RelicTier::Uncommon : RelicTier::Common;
     int paid = 0;
     for (int roll = 0; roll < 100; ++roll) {
-      const int gold = chest_gold_for_roll(size, roll);
-      if (gold == 0) continue;
+      if (!chest_pays_gold(size, roll)) continue;
       ++paid;
-      EXPECT_EQ(gold, kChestGoldAmounts[static_cast<int>(size)]);
       EXPECT_EQ(chest_tier_for_roll(size, roll), lowest)
           << "gold came with a higher tier on roll " << roll;
     }
@@ -1511,12 +1508,91 @@ TEST(Chest, GoldComesOnlyWithTheLowestTier) {
   }
 }
 
+// The amount is Math.round(random(0.9 x GOLD_AMT, 1.1 x GOLD_AMT)) (#70). Over
+// a grid of unit draws that stops short of the top 1e-5 (see the next test),
+// every amount from the bottom of the range to the top occurs, and nothing
+// else: small 23-27, medium 45-55, large 68-82, the ranges wiki.gg's Chest page
+// lists.
+TEST(Chest, GoldIsTheSizesAmountGiveOrTakeTenPercent) {
+  const struct { ChestSize size; int lowest, highest; } expected[] = {
+      {ChestSize::Small, 23, 27},
+      {ChestSize::Medium, 45, 55},
+      {ChestSize::Large, 68, 82},
+  };
+  for (const auto& e : expected) {
+    std::set<int> seen;
+    for (int k = 0; k < 99999; ++k) {
+      seen.insert(chest_gold_amount(e.size, static_cast<float>(k) / 100000.0f));
+    }
+    std::set<int> range;
+    for (int g = e.lowest; g <= e.highest; ++g) range.insert(g);
+    EXPECT_EQ(seen, range) << static_cast<int>(e.size);
+  }
+}
+
+// The formula's shape, pinned at points away from any rounding boundary: the
+// bottom of the range at 0, GOLD_AMT at the middle, the top just below 1. And
+// a medium chest's 45 and 55 each cover half a rounding step (45 to 45.5, and
+// 54.5 to 55), so they are half as likely as 46 to 54: a uniform pick over
+// 45-55 would pay 46 at 0.06 and 54 at 0.96.
+TEST(Chest, GoldFollowsRoundedStartPlusUnitTimesSpan) {
+  EXPECT_EQ(chest_gold_amount(ChestSize::Small, 0.0f), 23);
+  EXPECT_EQ(chest_gold_amount(ChestSize::Medium, 0.0f), 45);
+  EXPECT_EQ(chest_gold_amount(ChestSize::Large, 0.0f), 68);
+
+  EXPECT_EQ(chest_gold_amount(ChestSize::Small, 0.5f), 25);
+  EXPECT_EQ(chest_gold_amount(ChestSize::Medium, 0.5f), 50);
+  EXPECT_EQ(chest_gold_amount(ChestSize::Large, 0.5f), 75);
+
+  EXPECT_EQ(chest_gold_amount(ChestSize::Small, 0.999f), 27);
+  EXPECT_EQ(chest_gold_amount(ChestSize::Medium, 0.999f), 55);
+  EXPECT_EQ(chest_gold_amount(ChestSize::Large, 0.999f), 82);
+
+  EXPECT_EQ(chest_gold_amount(ChestSize::Medium, 0.04f), 45);
+  EXPECT_EQ(chest_gold_amount(ChestSize::Medium, 0.06f), 46);
+  EXPECT_EQ(chest_gold_amount(ChestSize::Medium, 0.94f), 54);
+  EXPECT_EQ(chest_gold_amount(ChestSize::Medium, 0.96f), 55);
+}
+
 // Chest gold is a reward StS claims through player.gainGold, so Ectoplasm
 // refuses it; it used to be added directly. Compared against the same chest
 // without Ectoplasm — a boss relic, absent from the chest pools, so both open
 // the identical chest. The invariant holds on every seed; a seed whose chest
 // rolls no gold simply cannot show the bug, which is why the comparison is
 // spelled out rather than asserting "some seed paid gold".
+// The amount is drawn only when the chest pays gold, as AbstractChest.open
+// draws it. Seen through the draw after it: Matryoshka's tier roll is the
+// stream's third draw when the chest pays no gold and its fourth when it does.
+// The stream is replayed here with the same library, so both sides agree on
+// any platform (the RNG stream is an interface, CLAUDE.md).
+TEST(Chest, TheGoldAmountIsDrawnOnlyWhenGoldIsPaid) {
+  for (uint64_t seed = 0; seed < 40; ++seed) {
+    RunState run = RunState::start(seed);
+    run.floor = 9;
+    run.obtain_relic(RelicId::Matryoshka);
+    const std::size_t held = run.relics.size();
+
+    std::mt19937 replay =
+        make_stream(run.run_seed, RngStream::Relic, static_cast<uint32_t>(9));
+    const ChestSize size =
+        chest_size_for_roll(std::uniform_int_distribution<int>(0, 99)(replay));
+    const int roll = std::uniform_int_distribution<int>(0, 99)(replay);
+    if (chest_pays_gold(size, roll)) {
+      std::uniform_real_distribution<float>(0.0f, 1.0f)(replay);
+    }
+    const RelicTier extra =
+        std::uniform_int_distribution<int>(0, 99)(replay) < kMatryoshkaCommonChance
+            ? RelicTier::Common
+            : RelicTier::Uncommon;
+
+    run.open_chest();
+
+    // Matryoshka's relic is on offer first, so it is the first one obtained.
+    ASSERT_GT(run.relics.size(), held) << "seed " << seed;
+    EXPECT_EQ(relic_tier(run.relics[held].id), extra) << "seed " << seed;
+  }
+}
+
 TEST(Chest, EctoplasmRefusesChestGold) {
   for (uint64_t seed = 0; seed < 20; ++seed) {
     RunState control = RunState::start(seed);
