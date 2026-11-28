@@ -880,11 +880,15 @@ than treat as independent.
 
 | item | price |
 |---|---|
-| class card | `cardRarityPrices[rarity] * merchantRng.random(0.9, 1.1)` |
-| colorless uncommon (slot 5) | `75 * random(0.9, 1.1) * 1.2` |
-| colorless rare (slot 6) | `150 * random(0.9, 1.1) * 1.2` |
-| relic | `relicBasePrice * merchantRng.random(0.95, 1.05)` |
-| potion | `potionRarityPrices[rarity] * merchantRng.random(0.95, 1.05)` |
+| class card | `(int)(cardRarityPrices[rarity] * merchantRng.random(0.9, 1.1))` |
+| colorless uncommon (slot 5) | `(int)(75 * random(0.9, 1.1) * 1.2)` |
+| colorless rare (slot 6) | `(int)(150 * random(0.9, 1.1) * 1.2)` |
+| relic | `round(relicBasePrice * merchantRng.random(0.95, 1.05))` |
+| potion | `round(potionRarityPrices[rarity] * merchantRng.random(0.95, 1.05))` |
+
+Cards truncate and relics and potions round (`MathUtils.round`, halves up),
+which wiki.gg's ranges confirm: relics 143–158, 238–263 and 285–315
+(`relic-effects.md` §6.33, P-a).
 
 `cardRarityPrices = {50, 75, 150, …}` (common, uncommon, rare).
 `relicTierPrices = {150, 250, 300, 999, 150, 300, 400}`.
@@ -898,14 +902,26 @@ slot §5.2 block 19 must expose.
 
 ```
 cost = 75 + 25 * shopRemoveCount      // BASE_REMOVE_PRICE + REMOVE_PRICE_INCREASE
-Smiling Mask: flat 50
+Membership Card: round(cost * 0.5)    // with or without The Courier
+else The Courier: round(cost * 0.8)
+Smiling Mask: flat 50, over both
 ```
 
 `shopRemoveCount` is **per-run, not per-shop** — removal gets permanently more
 expensive each time it is used. That is run state, and it belongs in `RunState`.
 
-**Discounts** are multiplicative on all prices: The Courier ×0.80,
-Membership Card ×0.50. (Ascension ≥16 ×0.80 — not reachable at A0.)
+**Discounts** (decompiled `ShopScreen.init` and `applyDiscount`,
+`relic-effects.md` §6.33): after the sale card is halved, every price is
+rounded times 0.80 if The Courier is held, then rounded times 0.50 if
+Membership Card is, one discount at a time. Removal is recomputed from its
+base for each, so with both relics it is base × 0.50, not × 0.40 (Rob C2);
+Smiling Mask's 50 overrides both. Membership Card bought in a shop applies
+its discount to the rest of that shop at once. (Ascension ≥16 adds ×1.10 to
+the shelf, not removal — not reachable at A0.)
+
+**The Courier's restock** (`relic-effects.md` §6.33): with The Courier held, a
+card, relic or potion bought is replaced in its slot at once, on the floor's
+shop generator. Removal is not restocked.
 
 ### 4.4 Neow
 
@@ -2262,6 +2278,7 @@ source, would "correct" the spec into being wrong.
 | **Chest 50/33/17 ≠ elite 50/33/17** | The same three numbers mean *sizes* for a chest and *tiers* for an elite. Sharing one constant makes a correction to either silently reassign the other. Kept separate on purpose (§4.0.1). |
 | **Chest gold is not independent of tier** | One roll decides both, and for a large chest that is a hard exclusion — a rare never comes with gold. Both marginals look correct under two independent rolls, so nothing short of a joint-distribution check catches the "fix". |
 | **Smiling Mask vs the discount relics — sources DISAGREE** | `sts_lightspeed`'s `Shop::getRemoveCost` sets removal to 50 and *then* multiplies by the Courier/Membership factors, giving **25** with Membership Card. The wiki says the opposite, explicitly: *"Price-reduction effects will not affect the price of card removals if the player possesses Smiling Mask. It will always set the price of the card removal service to 50 Gold even if its price would otherwise be lower."* Per the parity corollary in CLAUDE.md the wiki is the check, so **50** ships, pinned by `ShopDiscounts.SmilingMaskOverridesTheDiscountRelics`. This is the first outright contradiction between the two sources rather than a mislabelling, and it is unresolved — if anyone verifies in-game, that test is where the answer goes. |
+| **Removal with both discount relics — sources DISAGREE** | `sts_lightspeed`'s `getRemoveCost` multiplies both factors, **× 0.40** (30 at the first removal). The decompiled `ShopScreen.init` gives **× 0.50** (38): each `applyDiscount` sets removal to `round(purgeCost × factor)` from the base, so Membership Card's overwrites The Courier's. `purgeCard` does compute × 0.8 × 0.5 after a removal is bought, but that price is never paid, since removal is then used for the shop and the next `init` recomputes it. The decompiled code ships (Rob C2, `relic-effects.md` §6.33 P-d), pinned by `ShopDiscounts.RemovalTakesOnlyTheLastDiscount`. |
 | **A test harness that patches state is reporting a bug** | The treasure-room defect survived a green suite because the path-walking helper forced `Phase::Map` for every non-combat room, making a room that never exits look identical to one that does. Where a walk needs to reach past the engine, assert instead — `exit_current_room` in `test_path_choice.cc` pins its one remaining patch to the one room that has no exit yet. |
 | **Room types ≠ phases** | The 8 map room types and the 8 phases are *different* 8s that look interchangeable. Do not share an enum. |
 | **`kEndTurnAction` ≠ `size − 1`** | v1.0.0 precedent (CLAUDE.md): the option-slot channel sits after the combat block. Re-deriving offsets instead of reading published constants broke the TUI and 13 tests. |

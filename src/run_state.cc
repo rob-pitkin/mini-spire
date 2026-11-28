@@ -840,6 +840,15 @@ std::mt19937& RunState::card_rng_for_floor() {
   return floor_card_rng;
 }
 
+std::mt19937& RunState::shop_rng_for_floor() {
+  if (floor_shop_rng_floor != floor) {
+    floor_shop_rng =
+        make_stream(run_seed, RngStream::Shop, static_cast<uint32_t>(floor));
+    floor_shop_rng_floor = floor;
+  }
+  return floor_shop_rng;
+}
+
 int RunState::potion_potency(PotionId id) const {
   const int base = potion_base_potency(id);
   return has_relic(RelicId::SacredBark) ? base * 2 : base;
@@ -1439,33 +1448,85 @@ void RunState::stock_shop_relics(std::mt19937& rng) {
     offer.id = *drawn;
     // Priced by the relic's OWN tier, as StoreRelic reads relic.getPrice(): a
     // relic that fell through from an empty pool costs what its tier costs.
-    const float jitter = std::uniform_real_distribution<float>(0.95f, 1.05f)(rng);
-    offer.price = discounted_price(static_cast<int>(
-        static_cast<float>(
-            kRelicTierPrices[static_cast<int>(relic_tier(*drawn))]) *
-        jitter));
+    offer.price = shop_relic_or_potion_price(
+        kRelicTierPrices[static_cast<int>(relic_tier(*drawn))], rng);
     shop_relics.push_back(offer);
   }
+}
+
+namespace {
+
+// returnRandomPotion at the shop: rarity 65/25/10, then uniform over it.
+PotionRarity roll_shop_potion_rarity(std::mt19937& rng) {
+  const int roll = std::uniform_int_distribution<int>(0, 99)(rng);
+  return roll < 65 ? PotionRarity::Common
+         : roll < 90 ? PotionRarity::Uncommon
+                     : PotionRarity::Rare;
+}
+
+}  // namespace
+
+int gdx_round(float x) {
+  // MathUtils.round is (int)(x + 16384.5f) - 16384, which floors x + 0.5 for
+  // any price.
+  return static_cast<int>(std::floor(x + 0.5f));
+}
+
+int shop_discount_for(int price, bool courier, bool membership) {
+  if (courier) price = gdx_round(static_cast<float>(price) * kCourierFactor);
+  if (membership) {
+    price = gdx_round(static_cast<float>(price) * kMembershipCardFactor);
+  }
+  return price;
+}
+
+int removal_price_for(int removals_bought, bool smiling_mask, bool courier,
+                      bool membership) {
+  if (smiling_mask) return kSmilingMaskRemovalPrice;
+  const int base = kBaseRemovePrice + kRemovePriceIncrease * removals_bought;
+  // Each applyDiscount sets removal to round(base x factor), from the BASE,
+  // so Membership Card's overwrites The Courier's.
+  if (membership) {
+    return gdx_round(static_cast<float>(base) * kMembershipCardFactor);
+  }
+  if (courier) return gdx_round(static_cast<float>(base) * kCourierFactor);
+  return base;
+}
+
+int restock_card_price_for(int rarity_price, float jitter, bool colorless,
+                           bool courier, bool membership) {
+  // setPrice multiplies in this order, in float, and truncates once.
+  float price = static_cast<float>(rarity_price) * jitter;
+  if (colorless) price *= kColorlessShopMarkup;
+  if (courier) price *= kCourierFactor;
+  if (membership) price *= kMembershipCardFactor;
+  return static_cast<int>(price);
+}
+
+CardRarity RunState::roll_shop_card_rarity(std::mt19937& rng) const {
+  // Shop rarity uses a DIFFERENT base rare chance from a combat reward — 9
+  // against 3 — but shares card_rarity_factor with it. So buying at a shop and
+  // taking card rewards drift each other's odds; they are not independent.
+  constexpr int kBaseRare = 9;
+  constexpr int kBaseUncommon = 37;
+  const int roll =
+      std::uniform_int_distribution<int>(0, 99)(rng) + card_rarity_factor;
+  if (roll < kBaseRare) return CardRarity::Rare;
+  if (roll >= kBaseRare + kBaseUncommon) return CardRarity::Common;
+  return CardRarity::Uncommon;
+}
+
+int RunState::shop_relic_or_potion_price(int base, std::mt19937& rng) const {
+  const float jitter = std::uniform_real_distribution<float>(0.95f, 1.05f)(rng);
+  return shop_discount(gdx_round(static_cast<float>(base) * jitter));
 }
 
 void RunState::generate_shop() {
   shop_cards.clear();
 
-  std::mt19937 rng =
-      make_stream(run_seed, RngStream::Shop, static_cast<uint32_t>(floor));
+  std::mt19937& rng = shop_rng_for_floor();
 
-  // Shop rarity uses a DIFFERENT base rare chance from a combat reward — 9
-  // against 3 — but shares card_rarity_factor with it. So buying at a shop and
-  // taking card rewards drift each other's odds; they are not independent.
-  auto roll_shop_rarity = [&]() {
-    constexpr int kBaseRare = 9;
-    constexpr int kBaseUncommon = 37;
-    const int roll =
-        std::uniform_int_distribution<int>(0, 99)(rng) + card_rarity_factor;
-    if (roll < kBaseRare) return CardRarity::Rare;
-    if (roll >= kBaseRare + kBaseUncommon) return CardRarity::Common;
-    return CardRarity::Uncommon;
-  };
+  auto roll_shop_rarity = [&]() { return roll_shop_card_rarity(rng); };
 
   // Draw without replacement: remove what is already on the shelf from the
   // candidate list, then take ONE draw. No retry loop — a retry loop consumes a
@@ -1514,12 +1575,11 @@ void RunState::generate_shop() {
     item.card = Card{draw_distinct(slot_types[i], rarity)};
     item.rarity = rarity;
     const float jitter = std::uniform_real_distribution<float>(0.9f, 1.1f)(rng);
-    // Jitter first, then the relic discount — the discount applies to the price
-    // the shop actually set, and rolling it in before the jitter would let the
-    // random factor scale the discount too.
-    item.price = discounted_price(static_cast<int>(
+    // Truncated (initCards' `(int)tmpPrice`). The discounts come after the
+    // sale, below.
+    item.price = static_cast<int>(
         static_cast<float>(kCardRarityPrices[static_cast<int>(rarity)]) *
-        jitter));
+        jitter);
     shop_cards.push_back(item);
   }
 
@@ -1527,6 +1587,9 @@ void RunState::generate_shop() {
   const int sale = std::uniform_int_distribution<int>(0, kShopCardSlots - 1)(rng);
   shop_cards[sale].price /= 2;
   shop_cards[sale].on_sale = true;
+  // Then the discount relics, as init's applyDiscount runs after initCards:
+  // the sale card is halved first and discounted after (§6.33, P-c).
+  for (ShopItem& item : shop_cards) item.price = shop_discount(item.price);
 
   // Relic-aware: Smiling Mask pins it, the discount relics scale it.
   shop_remove_price = removal_price();
@@ -1536,17 +1599,12 @@ void RunState::generate_shop() {
   // Three potions.
   shop_potions.clear();
   for (int i = 0; i < 3; ++i) {
-    const int rarity_roll = std::uniform_int_distribution<int>(0, 99)(rng);
-    const PotionRarity rarity = rarity_roll < 65    ? PotionRarity::Common
-                                : rarity_roll < 90  ? PotionRarity::Uncommon
-                                                    : PotionRarity::Rare;
+    const PotionRarity rarity = roll_shop_potion_rarity(rng);
     const std::vector<PotionId>& pool = potion_pool(rarity);
     ShopPotion offer;
     offer.id = pool[std::uniform_int_distribution<size_t>(0, pool.size() - 1)(rng)];
-    const float jitter = std::uniform_real_distribution<float>(0.95f, 1.05f)(rng);
-    offer.price = discounted_price(static_cast<int>(
-        static_cast<float>(kPotionRarityPrices[static_cast<int>(rarity)]) *
-        jitter));
+    offer.price = shop_relic_or_potion_price(
+        kPotionRarityPrices[static_cast<int>(rarity)], rng);
     shop_potions.push_back(offer);
   }
 
@@ -1568,7 +1626,7 @@ void RunState::generate_shop() {
         0, pool->size() - 1)(rng)]};
     item.rarity = rarity;
     const float jitter = std::uniform_real_distribution<float>(0.9f, 1.1f)(rng);
-    item.price = discounted_price(static_cast<int>(
+    item.price = shop_discount(static_cast<int>(
         static_cast<float>(kCardRarityPrices[static_cast<int>(rarity)]) *
         jitter * kColorlessShopMarkup));
     shop_cards.push_back(item);
@@ -1580,22 +1638,12 @@ void RunState::generate_shop() {
   for (ShopItem& item : shop_cards) apply_egg_upgrades(item.card);
 }
 
-float RunState::shop_price_multiplier() const {
-  // MULTIPLICATIVE, not additive. Membership Card is x0.50 and The Courier
-  // x0.80, so holding both is x0.40 — which the wiki states as "totalling a 60%
-  // reduction". Adding the discounts (50 + 20 = 70% off) would be a different
-  // and wrong number.
-  float m = 1.0f;
-  if (has_relic(RelicId::MembershipCard)) m *= kMembershipCardFactor;
-  if (has_relic(RelicId::TheCourier)) m *= kCourierFactor;
-  return m;
-}
-
-int RunState::discounted_price(int base) const {
-  // Rounded to nearest, halves UP, per the wiki's stated rounding.
-  const float p = static_cast<float>(base) * shop_price_multiplier();
-  const int rounded = static_cast<int>(std::floor(p + 0.5f));
-  return rounded < 0 ? 0 : rounded;
+int RunState::shop_discount(int price) const {
+  // One discount after the other, each rounded, not one product: with both
+  // relics a price of 71 is 29 (57, then 28.5), where x0.40 at once gives 28.
+  // Adding the discounts (50 + 20 = 70% off) would be further off still.
+  return shop_discount_for(price, has_relic(RelicId::TheCourier),
+                           has_relic(RelicId::MembershipCard));
 }
 
 int RunState::removal_price() const {
@@ -1610,13 +1658,16 @@ int RunState::removal_price() const {
   // its price would otherwise be lower." Per CLAUDE.md's parity corollary the
   // wiki is the check, so the wiki's reading is what ships. Logged in
   // v2-spec.md §15 as a live disagreement rather than a settled fact.
-  if (has_relic(RelicId::SmilingMask)) return kSmilingMaskRemovalPrice;
-
+  //
+  // The two disagree on the discounts too: sts_lightspeed gives x0.40 with
+  // both relics, and the decompiled init gives x0.50 (§6.33, P-d, Rob C2).
+  //
   // Deliberately does NOT read shop_remove_price, which carries the per-visit
   // "already used here" sentinel (-1). This answers "what does removal cost at
   // this point in the run", and generate_shop stores the answer.
-  return discounted_price(kBaseRemovePrice +
-                          kRemovePriceIncrease * shop_remove_count);
+  return removal_price_for(shop_remove_count, has_relic(RelicId::SmilingMask),
+                           has_relic(RelicId::TheCourier),
+                           has_relic(RelicId::MembershipCard));
 }
 
 // Cauldron's and Orrery's reward screens sit over the shop: until they are
@@ -1639,7 +1690,29 @@ void RunState::buy_relic(int index) {
   // nothing.
   if (!obtain_relic(offer.id)) return;
   spend_gold(offer.price);
-  offer.sold = true;
+
+  // StoreRelic.purchaseRelic: applyDiscount(0.5, true) over the whole shelf,
+  // each price rounded, and removal recomputed from its base, unless it was
+  // already used here (§6.33, P-e). Before the restock, which getNewPrice
+  // then prices with Membership Card held.
+  if (offer.id == RelicId::MembershipCard) {
+    for (ShopItem& item : shop_cards) {
+      item.price = gdx_round(static_cast<float>(item.price) * kMembershipCardFactor);
+    }
+    for (ShopRelic& relic : shop_relics) {
+      relic.price = gdx_round(static_cast<float>(relic.price) * kMembershipCardFactor);
+    }
+    for (ShopPotion& potion : shop_potions) {
+      potion.price = gdx_round(static_cast<float>(potion.price) * kMembershipCardFactor);
+    }
+    if (shop_remove_price >= 0) shop_remove_price = removal_price();
+  }
+
+  if (has_relic(RelicId::TheCourier)) {
+    restock_relic(index);
+  } else {
+    offer.sold = true;
+  }
 }
 
 void RunState::buy_potion(int index) {
@@ -1654,7 +1727,11 @@ void RunState::buy_potion(int index) {
   // Sozu, and a Sozu run would pay for potions it can never receive.
   if (!obtain_potion(offer.id)) return;
   spend_gold(offer.price);
-  offer.sold = true;
+  if (has_relic(RelicId::TheCourier)) {
+    restock_potion(index);
+  } else {
+    offer.sold = true;
+  }
 }
 
 void RunState::buy_card(int index) {
@@ -1665,10 +1742,90 @@ void RunState::buy_card(int index) {
   if (item.sold || gold < item.price) return;
 
   spend_gold(item.price);
-  item.sold = true;
   // add_card mints the uid: the card acquires identity when bought, not when
-  // it was put on the shelf.
-  add_card(item.card);
+  // it was put on the shelf. A copy, because a restock replaces the slot.
+  const Card bought = item.card;
+  if (has_relic(RelicId::TheCourier)) {
+    restock_card(index);
+  } else {
+    item.sold = true;
+  }
+  add_card(bought);
+}
+
+void RunState::restock_card(int index) {
+  std::mt19937& rng = shop_rng_for_floor();
+  ShopItem& item = shop_cards[index];
+  const bool colorless = index >= kShopCardSlots;
+
+  // ShopScreen.purchaseCard. Rarity, then the card, then setPrice's jitter.
+  CardRarity rarity;
+  CardId id;
+  if (colorless) {
+    // Rare or uncommon whichever slot it was, so the uncommon slot can
+    // restock a rare.
+    rarity = std::uniform_real_distribution<float>(0.0f, 1.0f)(rng) <
+                     kColorlessRestockRareChance
+                 ? CardRarity::Rare
+                 : CardRarity::Uncommon;
+    const std::vector<CardId>& pool = rarity == CardRarity::Rare
+                                          ? COLORLESS_RARE_POOL
+                                          : COLORLESS_UNCOMMON_POOL;
+    id = pool[std::uniform_int_distribution<size_t>(0, pool.size() - 1)(rng)];
+  } else {
+    // getCardFromPool(rollRarity(), type of the card bought): the shop's
+    // odds, the same type, and a common Power falls through to uncommon.
+    // Nothing excludes the cards already on the shelf.
+    const CardType type = CARD_DATABASE.at(item.card.card_id).type;
+    rarity = roll_shop_card_rarity(rng);
+    if (type == CardType::Power && rarity == CardRarity::Common) {
+      rarity = CardRarity::Uncommon;
+    }
+    const std::vector<CardId> pool = pool_of(rarity, type);
+    id = pool[std::uniform_int_distribution<size_t>(0, pool.size() - 1)(rng)];
+  }
+
+  item.card = Card{id};
+  apply_egg_upgrades(item.card);  // onPreviewObtainCard, before setPrice
+  item.rarity = rarity;
+  const float jitter = std::uniform_real_distribution<float>(0.9f, 1.1f)(rng);
+  item.price = restock_card_price_for(
+      kCardRarityPrices[static_cast<int>(rarity)], jitter, colorless,
+      has_relic(RelicId::TheCourier), has_relic(RelicId::MembershipCard));
+  item.sold = false;
+  item.on_sale = false;
+}
+
+void RunState::restock_relic(int index) {
+  std::mt19937& rng = shop_rng_for_floor();
+  ShopRelic& offer = shop_relics[index];
+  // StoreRelic.purchaseRelic: returnRandomRelicEnd(rollRelicTier()), never
+  // the Shop tier. Its redraw loop over Old Coin, Smiling Mask, Maw Bank and
+  // The Courier never repeats here: canSpawn refuses all four in a shop, and
+  // draw_relic has already consumed and replaced any of them.
+  const std::optional<RelicId> drawn =
+      draw_relic(shop_relic_tier(rng), PoolEnd::Back);
+  // Empty only where StS would stock Circlet, which Act 1 cannot reach.
+  if (!drawn) {
+    offer.sold = true;
+    return;
+  }
+  offer.id = *drawn;
+  offer.price = shop_relic_or_potion_price(
+      kRelicTierPrices[static_cast<int>(relic_tier(*drawn))], rng);
+  offer.sold = false;
+}
+
+void RunState::restock_potion(int index) {
+  std::mt19937& rng = shop_rng_for_floor();
+  ShopPotion& offer = shop_potions[index];
+  // StorePotion.purchasePotion: returnRandomPotion, priced by getNewPrice.
+  const PotionRarity rarity = roll_shop_potion_rarity(rng);
+  const std::vector<PotionId>& pool = potion_pool(rarity);
+  offer.id = pool[std::uniform_int_distribution<size_t>(0, pool.size() - 1)(rng)];
+  offer.price = shop_relic_or_potion_price(
+      kPotionRarityPrices[static_cast<int>(rarity)], rng);
+  offer.sold = false;
 }
 
 void RunState::buy_card_removal(int deck_index) {

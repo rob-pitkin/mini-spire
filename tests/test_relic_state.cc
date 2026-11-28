@@ -2920,7 +2920,7 @@ TEST(RelicPools, TheShopShelvesComeFromThePoolsBacks) {
 
 // StoreRelic prices by relic.getPrice(), the relic's own tier. With the shop
 // pool empty the third shelf falls through to an uncommon, at 250 x [0.95,
-// 1.05], truncated: 237 to 262, where a shop-tier price is 142 to 157.
+// 1.05], rounded: 238 to 263, where a shop-tier price is 143 to 158.
 TEST(RelicPools, AShelfRelicThatFellThroughIsPricedByItsOwnTier) {
   for (uint64_t seed = 0; seed < 20; ++seed) {
     RunState run = RunState::start(seed);
@@ -2931,8 +2931,8 @@ TEST(RelicPools, AShelfRelicThatFellThroughIsPricedByItsOwnTier) {
     ASSERT_EQ(run.shop_relics.size(), 3u) << "seed " << seed;
     const ShopRelic& third = run.shop_relics[2];
     EXPECT_EQ(relic_tier(third.id), RelicTier::Uncommon) << "seed " << seed;
-    EXPECT_GE(third.price, 237) << "seed " << seed;
-    EXPECT_LE(third.price, 262) << "seed " << seed;
+    EXPECT_GE(third.price, 238) << "seed " << seed;
+    EXPECT_LE(third.price, 263) << "seed " << seed;
   }
 }
 

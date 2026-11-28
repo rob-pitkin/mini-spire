@@ -170,13 +170,40 @@ inline constexpr int kCardRarityPrices[] = {50, 75, 150};
 inline constexpr int kBaseRemovePrice = 75;
 inline constexpr int kRemovePriceIncrease = 25;
 
-// Shop discount relics. MULTIPLICATIVE: holding both is 0.5 * 0.8 = 0.4, which
-// the wiki states as "totalling a 60% reduction". Adding them would give 70%.
+// Shop discount relics. Applied one after the other, The Courier first, each
+// rounded on its own (ShopScreen.applyDiscount), so holding both is about
+// x0.40, the wiki's "a total 60%", and not exactly it (relic-effects.md
+// §6.33, P-b).
 inline constexpr float kMembershipCardFactor = 0.50f;
 inline constexpr float kCourierFactor = 0.80f;
 
 // Smiling Mask pins card removal here, immune to the two factors above.
 inline constexpr int kSmilingMaskRemovalPrice = 50;
+
+// The chance a colorless card The Courier restocks is rare, whichever slot it
+// replaces: Exordium's colorlessRareChance.
+inline constexpr float kColorlessRestockRareChance = 0.3f;
+
+// libGDX's MathUtils.round, which every StS shop price that rounds goes
+// through: to nearest, halves up.
+int gdx_round(float x);
+
+// ShopScreen.applyDiscount for each discount relic held, in init's order: The
+// Courier's x0.8, then Membership Card's x0.5, each rounded (§6.33, P-b).
+int shop_discount_for(int price, bool courier, bool membership);
+
+// What card removal costs after `removals_bought` removals this run. init
+// recomputes it from the base for each discount relic, so only the last one
+// held counts: x0.5 with Membership Card whether or not The Courier is held
+// (§6.33, P-d, Rob C2). Smiling Mask pins it at 50 over both.
+int removal_price_for(int removals_bought, bool smiling_mask, bool courier,
+                      bool membership);
+
+// The price ShopScreen.setPrice gives a card The Courier restocks: the rarity
+// price x jitter, x1.2 if colorless, x0.8 for The Courier, x0.5 for
+// Membership Card, truncated once after every factor.
+int restock_card_price_for(int rarity_price, float jitter, bool colorless,
+                           bool courier, bool membership);
 
 // Golden Idol's extra gold. The BONUS is rounded and added, rather than the
 // whole 1.25x product being rounded — the same operation the reference uses.
@@ -469,6 +496,12 @@ struct RunState {
   // mostly repeated the first (task #66). Read it through card_rng_for_floor().
   std::mt19937 floor_card_rng;
   int floor_card_rng_floor = -1;
+
+  // The current floor's shop generator, on the same pattern: generate_shop
+  // stocks the shelves from it, and The Courier's restocks continue it
+  // (relic-effects.md §6.33, Rob C3). Read it through shop_rng_for_floor().
+  std::mt19937 floor_shop_rng;
+  int floor_shop_rng_floor = -1;
 
   // Potion rewards waiting to be claimed (potion-effects.md §6.3, Rob W1).
   // Empty unless more potions were offered than the belt had room for: when
@@ -763,6 +796,10 @@ struct RunState {
   // floor's first card draw and continued after that.
   std::mt19937& card_rng_for_floor();
 
+  // The floor's shop generator, made from (seed, Shop, floor) when the shop
+  // is stocked and continued by every restock after that.
+  std::mt19937& shop_rng_for_floor();
+
   // A potion's getPotency with Sacred Bark's doubling, for run-layer use.
   int potion_potency(PotionId id) const;
 
@@ -843,13 +880,37 @@ struct RunState {
   // generator.
   void stock_shop_relics(std::mt19937& rng);
 
-  // Buys `shop_cards[index]` if it is affordable and unsold.
+  // The shop's card rarity roll (ShopRoom's getCardRarity): 9 rare, then 37
+  // uncommon, with card_rarity_factor added to the roll, which it does not
+  // move.
+  CardRarity roll_shop_card_rarity(std::mt19937& rng) const;
+
+  // A relic's or potion's shelf price: round(base x jitter in [0.95, 1.05]),
+  // then the discounts (§6.33, P-a). The opening shelf and a restock price
+  // the same way (initRelics, initPotions and getNewPrice).
+  int shop_relic_or_potion_price(int base, std::mt19937& rng) const;
+
+  // Buys `shop_cards[index]` if it is affordable and unsold. With The Courier
+  // held the slot restocks rather than selling out.
   void buy_card(int index);
 
+  // With The Courier held the slot restocks. Membership Card bought here
+  // halves every price on the shelf and sets removal (§6.33, P-e).
   void buy_relic(int index);
 
   // Refuses when the belt is full, rather than taking the gold for nothing.
+  // With The Courier held the slot restocks.
   void buy_potion(int index);
+
+  // The Courier's restocks (relic-effects.md §6.33), on shop_rng_for_floor.
+  // Each replaces the slot's item and price and leaves it unsold and not on
+  // sale. A class card is the bought card's type at the shop's rarity odds,
+  // with no check against the rest of the shelf; a colorless card is rare 30%
+  // of the time; a relic is drawn from the back of a common, uncommon or rare
+  // pool at 48/34/18, even when a Shop relic was bought.
+  void restock_card(int index);
+  void restock_relic(int index);
+  void restock_potion(int index);
 
   // Pays for a removal and takes `master_deck[deck_index]` out of the deck.
   void buy_card_removal(int deck_index);
@@ -862,15 +923,14 @@ struct RunState {
   // resolved — which closes the shelves and the exit.
   bool shop_is_covered() const;
 
-  // Combined shop discount: Membership Card and The Courier, multiplied.
-  float shop_price_multiplier() const;
-  // `base` with that discount applied, rounded to nearest (halves up).
-  int discounted_price(int base) const;
-  // What card removal costs at this point in the RUN, relic-aware. Does not
-  // know about the per-visit "already used" sentinel that shop_remove_price
-  // carries — generate_shop stores this into that field. Smiling Mask pins it
-  // at 50 and overrides the discounts; see the implementation for a live
-  // disagreement with sts_lightspeed on exactly that point.
+  // `price` with the discount relics held applied: shop_discount_for.
+  int shop_discount(int price) const;
+  // What card removal costs at this point in the RUN, relic-aware:
+  // removal_price_for. Does not know about the per-visit "already used"
+  // sentinel that shop_remove_price carries — generate_shop stores this into
+  // that field. Smiling Mask pins it at 50 and overrides the discounts; see
+  // the implementation for a live disagreement with sts_lightspeed on exactly
+  // that point.
   int removal_price() const;
 
   // --- campfire (§8) ---

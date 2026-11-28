@@ -142,8 +142,9 @@ stronger than pure rank-indexing.
 1. **Stock is fixed on entry — except with the Courier relic**, which restocks
    an item when bought. So "the menu is static during a visit" is
    relic-dependent, and Attack 2's chain problem is real rather than avoidable.
-2. **Prices are state-dependent, not static.** Membership Card halves them;
-   Smiling Mask fixes removal at 50; Ascension 16 adds 10%. So a slot's cost is
+2. **Prices are state-dependent, not static.** Membership Card halves them,
+   and bought in a shop halves the rest of that shop at once (relic-effects.md
+   §6.33); Smiling Mask fixes removal at 50; Ascension 16 adds 10%. So a slot's cost is
    computed, like `effective_cost` in combat — which the design already has a
    pattern for.
 3. **Card-removal price is persistent run state**: starts at 75 gold and

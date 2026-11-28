@@ -2,7 +2,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <map>
+#include <random>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "run_state.h"
@@ -590,36 +594,126 @@ RunState at_a_shop_with(std::vector<RelicId> ids, uint64_t seed = 1) {
 
 }  // namespace
 
+// The price arithmetic (relic-effects.md §6.33): ShopScreen.applyDiscount
+// once per relic held, The Courier first, each rounded with MathUtils.round.
+
 TEST(ShopDiscounts, NoRelicsMeansNoDiscount) {
-  EXPECT_FLOAT_EQ(at_a_shop_with({}).shop_price_multiplier(), 1.0f);
-}
-
-TEST(ShopDiscounts, MembershipCardHalvesPrices) {
-  EXPECT_FLOAT_EQ(
-      at_a_shop_with({RelicId::MembershipCard}).shop_price_multiplier(), 0.5f);
-}
-
-TEST(ShopDiscounts, TheCourierTakesTwentyPercent) {
-  EXPECT_FLOAT_EQ(at_a_shop_with({RelicId::TheCourier}).shop_price_multiplier(),
-                  0.8f);
-}
-
-// The two MULTIPLY. Holding both is x0.40 — a 60% reduction, which is what the
-// wiki states. Adding the discounts would give 70% off, a different and wrong
-// number that a careless reading produces.
-TEST(ShopDiscounts, MembershipCardAndCourierMultiplyToSixtyPercentOff) {
-  const RunState run =
-      at_a_shop_with({RelicId::MembershipCard, RelicId::TheCourier});
-  EXPECT_FLOAT_EQ(run.shop_price_multiplier(), 0.4f);
-  EXPECT_EQ(run.discounted_price(100), 40) << "additive stacking would give 30";
+  for (int price : {1, 50, 71, 77, 150}) {
+    EXPECT_EQ(shop_discount_for(price, false, false), price);
+  }
 }
 
 // Rounding is to nearest, halves UP.
-TEST(ShopDiscounts, PricesRoundToNearestWithHalvesUp) {
-  const RunState run = at_a_shop_with({RelicId::MembershipCard});
-  EXPECT_EQ(run.discounted_price(75), 38);  // 37.5 -> 38
-  EXPECT_EQ(run.discounted_price(51), 26);  // 25.5 -> 26
-  EXPECT_EQ(run.discounted_price(50), 25);
+TEST(ShopDiscounts, MembershipCardHalvesPricesRoundingHalvesUp) {
+  EXPECT_EQ(shop_discount_for(100, false, true), 50);
+  EXPECT_EQ(shop_discount_for(75, false, true), 38);  // 37.5 -> 38
+  EXPECT_EQ(shop_discount_for(51, false, true), 26);  // 25.5 -> 26
+  EXPECT_EQ(shop_discount_for(50, false, true), 25);
+}
+
+TEST(ShopDiscounts, TheCourierTakesTwentyPercent) {
+  EXPECT_EQ(shop_discount_for(100, true, false), 80);
+  EXPECT_EQ(shop_discount_for(71, true, false), 57);  // 56.8
+  EXPECT_EQ(shop_discount_for(38, true, false), 30);  // 30.4
+}
+
+// The two apply one after the other, each rounded (P-b). Together they are
+// about the wiki's "a total 60%"; adding them would give 70% off, and one
+// product rounded once gives a different price whenever the first rounding
+// moves.
+TEST(ShopDiscounts, BothDiscountsRoundOneAtATime) {
+  EXPECT_EQ(shop_discount_for(100, true, true), 40)
+      << "additive stacking would give 30";
+  EXPECT_EQ(shop_discount_for(71, true, true), 29)  // 57, then 28.5
+      << "x0.40 rounded once gives 28";
+  // The order shows at 73: The Courier first gives 58, then 29; Membership
+  // Card first would give 37, then 30. The twin-shop test below cannot see
+  // the order, because its expected prices come from this function.
+  EXPECT_EQ(shop_discount_for(73, true, true), 29)
+      << "Membership Card's discount applied first gives 30";
+}
+
+// init recomputes removal from its base for each discount relic, so
+// Membership Card's overwrites The Courier's (P-d, Rob C2).
+TEST(ShopDiscounts, RemovalTakesOnlyTheLastDiscount) {
+  EXPECT_EQ(removal_price_for(0, false, false, false), 75);
+  EXPECT_EQ(removal_price_for(0, false, true, false), 60);
+  EXPECT_EQ(removal_price_for(0, false, false, true), 38);  // 37.5
+  EXPECT_EQ(removal_price_for(0, false, true, true), 38)
+      << "x0.40, sts_lightspeed's reading, gives 30";
+  EXPECT_EQ(removal_price_for(1, false, true, true), 50);
+  EXPECT_EQ(removal_price_for(2, false, true, false), 100);
+  EXPECT_EQ(removal_price_for(3, true, true, true), kSmilingMaskRemovalPrice);
+}
+
+// setPrice multiplies every factor in float and truncates once, where the
+// opening shelf truncates the jitter and rounds each discount.
+TEST(ShopDiscounts, ARestockedCardIsTruncatedOnceAfterEveryFactor) {
+  // 50 x 1.078 is 53.9. The opening shelf makes it 53, then round(42.4) = 42.
+  // setPrice makes it (int)(43.12) = 43.
+  EXPECT_EQ(shop_discount_for(static_cast<int>(50 * 1.078f), true, false), 42);
+  EXPECT_EQ(restock_card_price_for(50, 1.078f, false, true, false), 43);
+  // Colorless, both relics: 75 x 1.05 x 1.2 is 94.5, so (int)(37.8) = 37,
+  // where the opening shelf gives 94, then 75, then round(37.5) = 38.
+  EXPECT_EQ(restock_card_price_for(75, 1.05f, true, true, true), 37);
+  EXPECT_EQ(shop_discount_for(static_cast<int>(75 * 1.05f * 1.2f), true, true),
+            38);
+  // No relic but The Courier's own restock still truncates.
+  EXPECT_EQ(restock_card_price_for(150, 1.0f, false, true, false), 120);
+}
+
+// Every shelf price with the discount relics is the undiscounted price, then
+// the discounts: the sale card is halved first and discounted after (P-b,
+// P-c), and removal is removal_price_for. The relics are held without
+// obtain_relic, so both shops draw the same stock from the same pools.
+TEST(ShopDiscounts, EveryShelfPriceIsTheUndiscountedPriceDiscounted) {
+  for (const auto& [courier, membership] :
+       {std::pair{true, false}, std::pair{false, true}, std::pair{true, true}}) {
+    for (uint64_t s = 0; s < 60; ++s) {
+      RunState bare = RunState::start(s);
+      bare.floor = 5;
+      bare.phase = Phase::Shop;
+      bare.generate_shop();
+
+      RunState with = RunState::start(s);
+      with.floor = 5;
+      if (courier) with.relics.push_back(HeldRelic{RelicId::TheCourier, 0});
+      if (membership) {
+        with.relics.push_back(HeldRelic{RelicId::MembershipCard, 0});
+      }
+      with.phase = Phase::Shop;
+      with.generate_shop();
+
+      ASSERT_EQ(with.shop_cards.size(), bare.shop_cards.size());
+      for (size_t i = 0; i < bare.shop_cards.size(); ++i) {
+        ASSERT_EQ(with.shop_cards[i].card.card_id,
+                  bare.shop_cards[i].card.card_id);
+        EXPECT_EQ(with.shop_cards[i].price,
+                  shop_discount_for(bare.shop_cards[i].price, courier,
+                                    membership))
+            << "seed " << s << ", card " << i
+            << (bare.shop_cards[i].on_sale ? " (on sale)" : "");
+      }
+      ASSERT_EQ(with.shop_relics.size(), bare.shop_relics.size());
+      for (size_t i = 0; i < bare.shop_relics.size(); ++i) {
+        ASSERT_EQ(with.shop_relics[i].id, bare.shop_relics[i].id);
+        EXPECT_EQ(with.shop_relics[i].price,
+                  shop_discount_for(bare.shop_relics[i].price, courier,
+                                    membership))
+            << "seed " << s << ", relic " << i;
+      }
+      ASSERT_EQ(with.shop_potions.size(), bare.shop_potions.size());
+      for (size_t i = 0; i < bare.shop_potions.size(); ++i) {
+        ASSERT_EQ(with.shop_potions[i].id, bare.shop_potions[i].id);
+        EXPECT_EQ(with.shop_potions[i].price,
+                  shop_discount_for(bare.shop_potions[i].price, courier,
+                                    membership))
+            << "seed " << s << ", potion " << i;
+      }
+      EXPECT_EQ(with.shop_remove_price,
+                removal_price_for(0, false, courier, membership));
+    }
+  }
 }
 
 // Every shelf is discounted, not just the cards.
@@ -696,6 +790,402 @@ TEST(ShopDiscounts, APurchaseChargesTheDiscountedPrice) {
   const int gold_before = run.gold;
   run.buy_card(0);
   EXPECT_EQ(run.gold, gold_before - price);
+}
+
+// ------------------------------------------- relic and potion prices round
+
+namespace {
+
+// wiki.gg Merchant's ranges, round(base x [0.95, 1.05]): a truncated jitter
+// reaches one below each.
+std::pair<int, int> wiki_relic_price_range(RelicTier tier) {
+  switch (tier) {
+    case RelicTier::Uncommon: return {238, 263};
+    case RelicTier::Rare: return {285, 315};
+    default: return {143, 158};  // common and shop, both 150
+  }
+}
+
+std::pair<int, int> wiki_potion_price_range(PotionRarity rarity) {
+  switch (rarity) {
+    case PotionRarity::Uncommon: return {71, 79};
+    case PotionRarity::Rare: return {95, 105};
+    default: return {48, 53};
+  }
+}
+
+}  // namespace
+
+// P-a: initRelics and initPotions round the jitter, where class cards
+// truncate it.
+TEST(Shop, RelicAndPotionPricesFallInTheWikisRanges) {
+  for (uint64_t s = 0; s < 200; ++s) {
+    const RunState run = at_a_shop(s);
+    for (const ShopRelic& offer : run.shop_relics) {
+      const auto [lo, hi] = wiki_relic_price_range(relic_tier(offer.id));
+      EXPECT_GE(offer.price, lo) << "seed " << s;
+      EXPECT_LE(offer.price, hi) << "seed " << s;
+    }
+    for (const ShopPotion& offer : run.shop_potions) {
+      const auto [lo, hi] = wiki_potion_price_range(potion_rarity(offer.id));
+      EXPECT_GE(offer.price, lo) << "seed " << s;
+      EXPECT_LE(offer.price, hi) << "seed " << s;
+    }
+  }
+}
+
+// ------------------------------------- Membership Card bought in the shop
+
+namespace {
+
+// A shop whose third shelf is Membership Card, put there by hand. It stays
+// in the shop pool until obtain_relic takes it out.
+RunState at_a_shop_selling_membership_card(uint64_t seed,
+                                           std::vector<RelicId> held = {}) {
+  RunState run = at_a_shop_with(std::move(held), seed);
+  run.gold = 5000;
+  run.shop_relics[2] = ShopRelic{RelicId::MembershipCard, 150, false};
+  return run;
+}
+
+}  // namespace
+
+// StoreRelic.purchaseRelic calls applyDiscount(0.5, true): every price on the
+// shelf halves, rounded, and removal is recomputed from its base (P-e).
+TEST(ShopDiscounts, BuyingMembershipCardHalvesTheRestOfTheShop) {
+  for (uint64_t s = 0; s < 20; ++s) {
+    RunState run = at_a_shop_selling_membership_card(s);
+    const RunState before = run;
+    run.buy_relic(2);
+    ASSERT_TRUE(run.has_relic(RelicId::MembershipCard)) << "seed " << s;
+    EXPECT_TRUE(run.shop_relics[2].sold);
+    for (size_t i = 0; i < run.shop_cards.size(); ++i) {
+      EXPECT_EQ(run.shop_cards[i].price,
+                gdx_round(static_cast<float>(before.shop_cards[i].price) * 0.5f))
+          << "seed " << s << ", card " << i;
+    }
+    for (int i = 0; i < 2; ++i) {
+      EXPECT_EQ(run.shop_relics[i].price,
+                gdx_round(static_cast<float>(before.shop_relics[i].price) * 0.5f))
+          << "seed " << s << ", relic " << i;
+    }
+    for (size_t i = 0; i < run.shop_potions.size(); ++i) {
+      EXPECT_EQ(run.shop_potions[i].price,
+                gdx_round(static_cast<float>(before.shop_potions[i].price) * 0.5f))
+          << "seed " << s << ", potion " << i;
+    }
+    EXPECT_EQ(run.shop_remove_price, 38) << "seed " << s;  // 75 x 0.5
+  }
+}
+
+// With The Courier already held, removal is recomputed from the base, not
+// halved from The Courier's 60: 38, where halving 60 gives 30.
+TEST(ShopDiscounts, BuyingMembershipCardWithTheCourierSetsRemovalFromItsBase) {
+  RunState run = at_a_shop_selling_membership_card(1, {RelicId::TheCourier});
+  ASSERT_EQ(run.shop_remove_price, 60);
+  run.buy_relic(2);
+  EXPECT_EQ(run.shop_remove_price, 38);
+}
+
+TEST(ShopDiscounts, BuyingMembershipCardLeavesAUsedRemovalUsed) {
+  RunState run = at_a_shop_selling_membership_card(1);
+  run.buy_card_removal(0);
+  ASSERT_EQ(run.shop_remove_price, -1);
+  run.buy_relic(2);
+  EXPECT_EQ(run.shop_remove_price, -1);
+}
+
+TEST(ShopDiscounts, BuyingMembershipCardUnderSmilingMaskKeepsRemovalAtFifty) {
+  RunState run = at_a_shop_selling_membership_card(1, {RelicId::SmilingMask});
+  run.buy_relic(2);
+  EXPECT_EQ(run.shop_remove_price, kSmilingMaskRemovalPrice);
+}
+
+// Any other relic leaves the shelf's prices where they were.
+TEST(ShopDiscounts, BuyingAnotherRelicChangesNoPrice) {
+  RunState run = at_a_shop(1, 5000);
+  const RunState before = run;
+  run.buy_relic(0);
+  ASSERT_TRUE(run.shop_relics[0].sold);
+  for (size_t i = 0; i < run.shop_cards.size(); ++i) {
+    EXPECT_EQ(run.shop_cards[i].price, before.shop_cards[i].price);
+  }
+  EXPECT_EQ(run.shop_relics[1].price, before.shop_relics[1].price);
+  EXPECT_EQ(run.shop_remove_price, before.shop_remove_price);
+}
+
+// ================================== The Courier's restock (relic-effects.md
+// §6.33). None of these depends on which item a restock draws.
+
+namespace {
+
+RunState at_a_courier_shop(uint64_t seed, std::vector<RelicId> also = {}) {
+  also.insert(also.begin(), RelicId::TheCourier);
+  RunState run = at_a_shop_with(std::move(also), seed);
+  run.gold = 5000;
+  return run;
+}
+
+bool in_class_pool(CardId id, CardRarity rarity) {
+  return in_pool(rarity == CardRarity::Rare       ? IRONCLAD_RARE_POOL
+                 : rarity == CardRarity::Uncommon ? IRONCLAD_UNCOMMON_POOL
+                                                  : IRONCLAD_COMMON_POOL,
+                 id);
+}
+
+}  // namespace
+
+// Without The Courier a bought slot sells out, on every shelf.
+TEST(Courier, WithoutItABoughtSlotIsSold) {
+  // The relic last: one that opens a choice or covers the shop would refuse
+  // the purchases after it.
+  RunState run = at_a_shop(1, 5000);
+  run.buy_card(0);
+  run.buy_card(kShopCardSlots);
+  run.buy_potion(0);
+  run.buy_relic(0);
+  EXPECT_TRUE(run.shop_cards[0].sold);
+  EXPECT_TRUE(run.shop_cards[kShopCardSlots].sold);
+  EXPECT_TRUE(run.shop_relics[0].sold);
+  EXPECT_TRUE(run.shop_potions[0].sold);
+}
+
+// purchaseCard: getCardFromPool(rollRarity(), type of the card bought). The
+// rarity is the shop's roll, which reads card_rarity_factor and does not move
+// it, so replaying it on a copy of the generator gives the new card's rarity.
+TEST(Courier, ABoughtClassCardIsReplacedByOneOfTheSameTypeAtTheShopsOdds) {
+  for (uint64_t s = 0; s < 40; ++s) {
+    for (int i = 0; i < kShopCardSlots; ++i) {
+      RunState run = at_a_courier_shop(s);
+      run.card_rarity_factor = 3;  // off its start, so the roll must read it
+      const ShopItem bought = run.shop_cards[i];
+      const CardType type = CARD_DATABASE.at(bought.card.card_id).type;
+      std::mt19937 replay = run.floor_shop_rng;
+      CardRarity rarity = run.roll_shop_card_rarity(replay);
+      if (type == CardType::Power && rarity == CardRarity::Common) {
+        rarity = CardRarity::Uncommon;
+      }
+
+      run.buy_card(i);
+
+      ASSERT_EQ(run.master_deck.back().card_id, bought.card.card_id);
+      const ShopItem& item = run.shop_cards[i];
+      EXPECT_FALSE(item.sold) << "seed " << s << ", slot " << i;
+      EXPECT_FALSE(item.on_sale) << "seed " << s << ", slot " << i;
+      EXPECT_EQ(CARD_DATABASE.at(item.card.card_id).type, type)
+          << "seed " << s << ", slot " << i;
+      EXPECT_EQ(item.rarity, rarity) << "seed " << s << ", slot " << i;
+      EXPECT_TRUE(in_class_pool(item.card.card_id, item.rarity))
+          << "seed " << s << ", slot " << i;
+      EXPECT_EQ(run.card_rarity_factor, 3);
+    }
+  }
+}
+
+// Rare when merchantRng.random() < 0.3, in either colorless slot.
+TEST(Courier, ABoughtColorlessCardIsReplacedRareThirtyPercentOfRolls) {
+  for (uint64_t s = 0; s < 60; ++s) {
+    for (int i = kShopCardSlots; i < kShopCardSlots + 2; ++i) {
+      RunState run = at_a_courier_shop(s);
+      std::mt19937 replay = run.floor_shop_rng;
+      const bool rare =
+          std::uniform_real_distribution<float>(0.0f, 1.0f)(replay) < 0.3f;
+
+      run.buy_card(i);
+
+      const ShopItem& item = run.shop_cards[i];
+      EXPECT_FALSE(item.sold);
+      EXPECT_FALSE(item.on_sale);
+      EXPECT_EQ(item.rarity, rare ? CardRarity::Rare : CardRarity::Uncommon)
+          << "seed " << s << ", slot " << i;
+      EXPECT_TRUE(in_pool(rare ? COLORLESS_RARE_POOL : COLORLESS_UNCOMMON_POOL,
+                          item.card.card_id))
+          << "seed " << s << ", slot " << i;
+    }
+  }
+}
+
+// setPrice over the whole jitter range: (int)(rarity price x [0.9, 1.1]
+// x 1.2 if colorless x 0.8).
+TEST(Courier, ARestockedCardIsPricedBySetPrice) {
+  for (uint64_t s = 0; s < 60; ++s) {
+    for (int i = 0; i < kShopCardSlots + 2; ++i) {
+      RunState run = at_a_courier_shop(s);
+      run.buy_card(i);
+      const ShopItem& item = run.shop_cards[i];
+      const bool colorless = i >= kShopCardSlots;
+      const int base = kCardRarityPrices[static_cast<int>(item.rarity)];
+      EXPECT_GE(item.price,
+                restock_card_price_for(base, 0.9f, colorless, true, false))
+          << "seed " << s << ", slot " << i;
+      EXPECT_LE(item.price,
+                restock_card_price_for(base, 1.1f, colorless, true, false))
+          << "seed " << s << ", slot " << i;
+    }
+  }
+}
+
+// onPreviewObtainCard runs on the new card before setPrice: after the
+// restock the Eggs have nothing left to upgrade on it.
+TEST(Courier, ARestockedCardGoesThroughTheEggs) {
+  int upgraded = 0;
+  for (uint64_t s = 0; s < 20; ++s) {
+    for (int i = 0; i < kShopCardSlots + 2; ++i) {
+      RunState run = at_a_courier_shop(
+          s, {RelicId::MoltenEgg, RelicId::ToxicEgg, RelicId::FrozenEgg});
+      run.buy_card(i);
+      Card again = run.shop_cards[i].card;
+      run.apply_egg_upgrades(again);
+      EXPECT_EQ(again.card_id, run.shop_cards[i].card.card_id)
+          << "seed " << s << ", slot " << i;
+      if (is_upgraded(again.card_id)) ++upgraded;
+    }
+  }
+  EXPECT_GT(upgraded, 0) << "no restocked card was upgradable";
+}
+
+// StoreRelic.purchaseRelic: returnRandomRelicEnd(rollRelicTier()), whatever
+// was bought, the Shop relic included. The pools are set by hand after the
+// shop is stocked, to relics not on its shelf, so the back of every tier is
+// known; the tier is the replayed roll.
+TEST(Courier, ABoughtRelicIsReplacedFromTheBackOfTheRolledTiersPool) {
+  for (uint64_t s = 0; s < 40; ++s) {
+    for (int slot = 0; slot < 3; ++slot) {
+      RunState run = at_a_courier_shop(s);
+      std::map<RelicTier, RelicId> back;
+      for (RelicTier tier : {RelicTier::Common, RelicTier::Uncommon,
+                             RelicTier::Rare, RelicTier::Shop}) {
+        std::vector<RelicId> pool;
+        for (RelicId id : relic_pool(tier)) {
+          bool on_shelf = false;
+          for (const ShopRelic& offer : run.shop_relics) {
+            if (offer.id == id) on_shelf = true;
+          }
+          if (!on_shelf && !run.has_relic(id) && run.relic_can_spawn(id)) {
+            pool.push_back(id);
+          }
+        }
+        ASSERT_GE(pool.size(), 2u);
+        pool.erase(pool.begin(), pool.end() - 2);
+        back[tier] = pool.back();
+        run.relic_pools[static_cast<int>(tier)] = pool;
+      }
+      std::mt19937 replay = run.floor_shop_rng;
+      const RelicTier tier = shop_relic_tier(replay);
+      const RelicId bought = run.shop_relics[slot].id;
+
+      run.buy_relic(slot);
+
+      ASSERT_TRUE(run.has_relic(bought)) << "seed " << s << ", slot " << slot;
+      const ShopRelic& offer = run.shop_relics[slot];
+      EXPECT_FALSE(offer.sold) << "seed " << s << ", slot " << slot;
+      EXPECT_EQ(offer.id, back[tier]) << "seed " << s << ", slot " << slot;
+      EXPECT_EQ(run.relic_pools[static_cast<int>(tier)].size(), 1u);
+      EXPECT_EQ(run.relic_pools[static_cast<int>(RelicTier::Shop)].size(), 2u)
+          << "a restock never draws a Shop relic";
+    }
+  }
+}
+
+// getNewPrice: round(tier price x [0.95, 1.05]), then round(x 0.8).
+TEST(Courier, ARestockedRelicIsPricedByGetNewPrice) {
+  for (uint64_t s = 0; s < 60; ++s) {
+    for (int slot = 0; slot < 3; ++slot) {
+      RunState run = at_a_courier_shop(s);
+      run.buy_relic(slot);
+      const ShopRelic& relic = run.shop_relics[slot];
+      ASSERT_FALSE(relic.sold);
+      // The relic bought may have been Membership Card, which then prices
+      // the restock too.
+      const bool membership = run.has_relic(RelicId::MembershipCard);
+      const auto [lo, hi] = wiki_relic_price_range(relic_tier(relic.id));
+      EXPECT_GE(relic.price, shop_discount_for(lo, true, membership))
+          << "seed " << s;
+      EXPECT_LE(relic.price, shop_discount_for(hi, true, membership))
+          << "seed " << s;
+    }
+  }
+}
+
+TEST(Courier, ARestockedPotionIsPricedByGetNewPrice) {
+  for (uint64_t s = 0; s < 60; ++s) {
+    for (int slot = 0; slot < 3; ++slot) {
+      RunState run = at_a_courier_shop(s);
+      run.buy_potion(slot);
+      const ShopPotion& potion = run.shop_potions[slot];
+      ASSERT_FALSE(potion.sold);
+      ASSERT_EQ(run.potions.size(), 1u);
+      const auto [lo, hi] = wiki_potion_price_range(potion_rarity(potion.id));
+      EXPECT_GE(potion.price, shop_discount_for(lo, true, false)) << "seed " << s;
+      EXPECT_LE(potion.price, shop_discount_for(hi, true, false)) << "seed " << s;
+    }
+  }
+}
+
+// Membership Card bought with The Courier held: the shelf halves first, then
+// the restock is priced with both relics held.
+TEST(Courier, MembershipCardBoughtWithItPricesItsRestockWithBoth) {
+  for (uint64_t s = 0; s < 40; ++s) {
+    RunState run = at_a_shop_selling_membership_card(s, {RelicId::TheCourier});
+    run.buy_relic(2);
+    const ShopRelic& offer = run.shop_relics[2];
+    ASSERT_FALSE(offer.sold) << "seed " << s;
+    const auto [lo, hi] = wiki_relic_price_range(relic_tier(offer.id));
+    EXPECT_GE(offer.price, shop_discount_for(lo, true, true)) << "seed " << s;
+    EXPECT_LE(offer.price, shop_discount_for(hi, true, true)) << "seed " << s;
+  }
+}
+
+// The restocked potion is returnRandomPotion's, and the slot holds it unsold.
+TEST(Courier, ABoughtPotionIsReplacedFromThePotionPools) {
+  for (uint64_t s = 0; s < 40; ++s) {
+    RunState run = at_a_courier_shop(s);
+    run.buy_potion(1);
+    ASSERT_EQ(run.potions.size(), 1u);
+    const ShopPotion& offer = run.shop_potions[1];
+    EXPECT_FALSE(offer.sold);
+    const std::vector<PotionId>& pool = potion_pool(potion_rarity(offer.id));
+    EXPECT_NE(std::find(pool.begin(), pool.end(), offer.id), pool.end());
+  }
+}
+
+// A purchase the belt refuses restocks nothing.
+TEST(Courier, ARefusedPotionPurchaseRestocksNothing) {
+  RunState run = at_a_courier_shop(1);
+  run.potion_slots = 0;
+  const ShopPotion before = run.shop_potions[0];
+  run.buy_potion(0);
+  EXPECT_EQ(run.shop_potions[0].id, before.id);
+  EXPECT_EQ(run.shop_potions[0].price, before.price);
+  EXPECT_FALSE(run.shop_potions[0].sold);
+}
+
+// generate_shop stocks from the floor's shop generator, and each restock
+// continues it (Rob C3): none replays numbers an earlier draw used.
+TEST(Courier, RestocksContinueTheFloorsShopGenerator) {
+  RunState run = at_a_courier_shop(1);
+  ASSERT_EQ(run.floor_shop_rng_floor, run.floor);
+  EXPECT_FALSE(run.floor_shop_rng ==
+               make_stream(run.run_seed, RngStream::Shop,
+                           static_cast<uint32_t>(run.floor)))
+      << "the stocking drew from a copy";
+  // The relic last, as in WithoutItABoughtSlotIsSold.
+  std::mt19937 last = run.floor_shop_rng;
+  run.buy_card(0);
+  EXPECT_FALSE(run.floor_shop_rng == last) << "the card restock";
+  last = run.floor_shop_rng;
+  run.buy_potion(0);
+  EXPECT_FALSE(run.floor_shop_rng == last) << "the potion restock";
+  last = run.floor_shop_rng;
+  run.buy_relic(0);
+  EXPECT_FALSE(run.floor_shop_rng == last) << "the relic restock";
+}
+
+// Removal is a service, not stock: buying it restocks nothing.
+TEST(Courier, RemovalIsNotRestocked) {
+  RunState run = at_a_courier_shop(1);
+  run.buy_card_removal(0);
+  EXPECT_EQ(run.shop_remove_price, -1);
 }
 
 }  // namespace

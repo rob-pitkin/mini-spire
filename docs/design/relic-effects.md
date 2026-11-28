@@ -269,10 +269,10 @@ Colored Mushrooms: a Vulnerable player takes 25% more from NORMAL damage, not
 2026-10-18, task #51): its +1 energy sat in the energy-relic list, so the
 command below counted it, and its 6-card cap did not exist. The cap shipped
 with the curse work (`curse-effects.md` §3.3), so the count is now whole again.
-Tiny House is still counted with a half missing (its card reward), and so is
-The Courier (found 2026-11-25, §6.32): its discount is built and its restock is
-not (task #67). Both are counted, because the command counts a relic whose id
-the code references.
+Tiny House is still counted with a half missing (its card reward). The Courier
+was counted the same way (found 2026-11-25, §6.32) until its restock shipped
+with §6.33 (task #67). Both were counted, because the command counts a relic
+whose id the code references.
 
 Counted from the source, not estimated — a relic counts as wired when its
 `RelicId` is referenced from code (not from the pool tables or a comment).
@@ -2121,7 +2121,7 @@ from an empty tier. P1: the shop rolls relic tiers at the decompiled
 48/34/18, fixed in this batch. P2: `obtain_relic` takes the relic out of its
 pool. P3: an exhausted rare or boss pool gives nothing; Circlet and Red
 Circlet stay out of the vocabulary. P4: a new `RngStream::RelicPool`, one
-generator per tier. The Courier's restock (#67) is next, before Neow (#64).
+generator per tier. The Courier's restock (#67) followed, in §6.33.
 
 **Sources.** Decompiled `dungeons/AbstractDungeon` (`initializeRelicList`,
 `returnRandomRelicKey`, `returnEndRandomRelicKey`, `returnRandomRelic`,
@@ -2344,4 +2344,222 @@ counts The Courier as wired under shop pricing, and only its discount is.
 on a shop tier roll, and the cards and potions restock too (wiki.gg Merchant:
 "all cards, relics, and potions sold restock when bought"; "Shop Relics are
 NOT restocked"). It needs this section's back draw and a shop generator that
-continues after the shop is made.
+continues after the shop is made. Built in §6.33.
+
+### 6.33 The Courier's restock, and shop prices (tasks #67, #68)
+
+**Status: agreed and built, 2026-11-27.** Rob ruled C1–C3 as recommended:
+#68 is fixed in this batch, removal with both discount relics is base × 0.5,
+and the restock continues the floor's Shop generator. Rob placed #67 after
+#22 and before Neow (2026-11-25). #68 was found while sourcing it.
+
+**Sources.** Decompiled `shop/ShopScreen` (`init`, `initCards`, `initRelics`,
+`initPotions`, `applyDiscount`, `purchaseCard`, `setPrice`, `getNewPrice`,
+`rollRelicTier`), `shop/StoreRelic.purchaseRelic`,
+`shop/StorePotion.purchasePotion`, `relics/Courier`, `rooms/ShopRoom`,
+`rooms/AbstractRoom.getCardRarity`, `dungeons/AbstractDungeon`
+(`getCardFromPool`, `getColorlessCardFromPool`, `rollRarity`), `dungeons/
+Exordium` (`colorlessRareChance = 0.3f`). `sts_lightspeed` `Shop.cpp`
+(`buyCard`, `buyPotion`, `buyRelic`, `getNewCardPrice`, `getNewPrice`,
+`getRemoveCost`, `applyDiscount`). wiki.gg Merchant, checked 2026-11-27.
+
+**What the engine does today.** Only The Courier's discount is built.
+`buy_card`, `buy_relic` and `buy_potion` mark a slot sold, and nothing
+restocks it. §7 counts the relic as wired because its id is referenced.
+
+**What StS does: the restock.** With The Courier held, every card, relic and
+potion bought is replaced in the same slot at once. The removal service is
+not. The new item is never on sale.
+
+- **Class card** (`purchaseCard`): rarity `rollRarity()`, the shop's own
+  roll (base 9 rare, 37 uncommon, with the rarity counter added). It reads the
+  counter and does not move it, because `ShopRoom.getCardRarity` passes
+  `useAlternation = false`. The card is `getCardFromPool(rarity, type of the
+  card bought, false)`: same type, uniform over that rarity's pool, with no
+  check against the other shelf cards. A common Power falls through to
+  uncommon, as `generate_shop`'s promotion does. Then the Eggs preview it, and
+  `setPrice` prices it as `(int)(rarity price × merchantRng(0.9, 1.1) × 0.8 ×
+  0.5 if Membership Card)`: one truncation, after every factor.
+- **Colorless card:** rare if `merchantRng.random() < 0.3`, else uncommon,
+  whichever slot it was. So a slot that sold an uncommon can restock a rare.
+  The card is from that colorless pool, the Eggs preview it, and `setPrice`
+  prices it as above with the 1.2 markup.
+- **Relic** (`purchaseRelic`): `returnRandomRelicEnd(rollRelicTier())`, so
+  the back of a common, uncommon or rare pool at 48/34/18. A bought Shop
+  relic is never replaced by another Shop relic (wiki.gg: "Shop Relics are NOT
+  restocked"). The draw repeats while it gives Old Coin, Smiling Mask, Maw
+  Bank or The Courier. `canSpawn` already refuses those four in a shop, so the
+  loop never repeats. The price is `getNewPrice`: round(tier price ×
+  merchantRng(0.95, 1.05)), then round(× 0.8), then round(× 0.5) if Membership
+  Card is held.
+- **Potion** (`purchasePotion`): `returnRandomPotion()`, priced by
+  `getNewPrice` as a relic is.
+- The draw order per restock: rarity or tier, then the item, then the price
+  jitter.
+
+**What StS does: shop prices, and where ours differ** (#68). These apply
+with or without The Courier.
+
+- **P-a. A relic's or potion's price rounds.** `initRelics` and `initPotions`
+  set `MathUtils.round(price × merchantRng(0.95, 1.05))`, and
+  `sts_lightspeed` uses `std::round`. wiki.gg's ranges agree: relics 143–158,
+  238–263 and 285–315, potions 48–53, 71–79 and 95–105. The engine truncates
+  (142–157, 237–262, …), so about half of all relic and potion prices are one
+  gold low. Card prices truncate in StS too (`(int)tmpPrice`), and ours
+  match.
+- **P-b. Each discount rounds separately.** `init` calls `applyDiscount(0.8)`
+  for The Courier and then `applyDiscount(0.5)` for Membership Card. Each
+  sets every price to `MathUtils.round(price × factor)`. The engine rounds
+  once, on price × 0.4. With both relics held, a price of 71 is 29 in StS
+  (57, then 28.5 rounds to 29) and 28 here.
+- **P-c. The sale halves before the discounts.** `initCards` halves the sale
+  card, then `init` discounts. The engine discounts first and halves after.
+  With The Courier held, a card at 77 is 30 in StS (38, then 30.4) and 31 here
+  (62, then 31).
+- **P-d. Card removal takes only the last discount.** `applyDiscount`
+  recomputes removal from the base each time (`round(purgeCost × factor)`),
+  so with both relics held removal costs base × 0.5, not × 0.4: 38 at the
+  first removal, not 30. Smiling Mask still pins it at 50. `sts_lightspeed`'s
+  `getRemoveCost` multiplies both (× 0.4), and wiki.gg says only that the two
+  relics "reduce prices by a total 60%" without naming removal (C2).
+  `purgeCard` does compute base × 0.8 × 0.5 after a removal is bought, but
+  that price is never paid: it sets `purgeAvailable` false for the rest of
+  the shop, and the next shop's `init` recomputes removal from the base as
+  above. That branch is probably where `sts_lightspeed`'s × 0.4 comes from.
+- **P-e. Buying Membership Card in a shop discounts the rest of it.**
+  `purchaseRelic` calls `applyDiscount(0.5, true)`: every price on the shelf
+  becomes round(price × 0.5), and removal round(base × 0.5) (50 with Smiling
+  Mask). The engine fixes prices when the shop is made, so a Membership Card
+  bought there changes nothing until the next shop. It is a Shop relic, so
+  the third shelf can stock it. A removal already bought in that shop stays
+  bought: the new removal price is set, and `purgeAvailable` stays false.
+  `purchaseRelic` also pins removal at 50 when the relic bought is Smiling
+  Mask, which cannot happen: `canSpawn` keeps Smiling Mask off a shop shelf.
+
+**`sts_lightspeed` is not a second source for the restock.** Its
+`getNewPrice` replaces the base price with the rounded jitter (so a restocked
+relic or potion costs about 1) and throws the discounts away, its
+`getNewCardPrice` tests The Courier twice and never Membership Card, and its
+class-card restock ignores the bought card's type. The decompiled code is the
+source here.
+
+**As built** (2026-11-27).
+
+- **One shop generator per floor, continued.** `shop_rng_for_floor()`, as
+  `card_rng_for_floor()` and `potion_rng_for_floor()`: `generate_shop` draws
+  from it, and so does every restock after (C3). The opening shelf's draws
+  are unchanged in number and order, so no shelf item moved.
+- **Prices**, as pure functions in `run_state.h`. `gdx_round` is
+  `MathUtils.round`. `shop_discount_for(price, courier, membership)`:
+  round(× 0.8), then round(× 0.5). `removal_price_for(count, smiling_mask,
+  courier, membership)`: 50 with Smiling Mask, else round(base × 0.5) with
+  Membership Card, else round(base × 0.8) with The Courier, else the base
+  (C2). `restock_card_price_for(rarity price, jitter, colorless, courier,
+  membership)`: `setPrice`'s one truncation. The members `shop_discount` and
+  `removal_price` pass the relics held. Relics and potions:
+  `shop_relic_or_potion_price`, `shop_discount(round(base × jitter))`, for
+  the opening shelf and a restock alike. Class cards: `(int)(base × jitter)`,
+  the sale halves one of the five, then `shop_discount`. Colorless:
+  `shop_discount((int)(base × jitter × 1.2))`. `shop_price_multiplier` and
+  `discounted_price` are gone.
+- **Membership Card bought in a shop** halves every shelf price, rounded, in
+  `buy_relic` after `obtain_relic` and before the restock, and sets removal
+  to `removal_price()` unless it was used in that shop. Every price, sold
+  slots included, as `applyDiscount` does; the design said unsold ones, and
+  the two differ only on a sold slot's price, which nothing reads.
+- **Restock.** With The Courier held, `buy_card`, `buy_relic` and
+  `buy_potion` call `restock_card(i)`, `restock_relic(i)` or
+  `restock_potion(i)` in place of marking the slot sold. `buy_card` restocks
+  before `add_card` and adds a copy of the card bought. The class card's
+  rarity is `roll_shop_card_rarity`, lifted out of `generate_shop`. A relic
+  restock that finds every pool empty marks the slot sold (StS would stock
+  Circlet, which Act 1 cannot reach).
+- **The observation.** No matches for `shop_cards`, `shop_relics` or
+  `shop_potions` outside `run_state.{h,cc}` in `src/`, `bindings/` or
+  `python/`: nothing outside the run state reads the shelves yet. When the
+  shop slots of v2-obs-notes ("On Courier") are built, a restock changes
+  their contents, as a human sees.
+
+**Tests.** 24 new, 3 retired, 2 rewritten under their old names: C++
+1630 → 1651. None depends on which item a draw produced: each asserts an
+invariant over seeds, a replayed roll on a copy of the generator, a pure
+function, or a constructed shelf or pool.
+
+- Price arithmetic (`ShopDiscounts`): `NoRelicsMeansNoDiscount` and
+  `TheCourierTakesTwentyPercent` rewritten on `shop_discount_for`;
+  `MembershipCardHalvesPricesRoundingHalvesUp` and
+  `BothDiscountsRoundOneAtATime` (71 → 29) replace
+  `MembershipCardHalvesPrices`, `PricesRoundToNearestWithHalvesUp` and
+  `MembershipCardAndCourierMultiplyToSixtyPercentOff`;
+  `RemovalTakesOnlyTheLastDiscount`;
+  `ARestockedCardIsTruncatedOnceAfterEveryFactor`;
+  `EveryShelfPriceIsTheUndiscountedPriceDiscounted` (twin shops over 60
+  seeds and three relic sets, the relics held without `obtain_relic` so both
+  draw the same stock: every price is the bare price through
+  `shop_discount_for`, the sale card included).
+- P-a: `Shop.RelicAndPotionPricesFallInTheWikisRanges`, and
+  `RelicPools.AShelfRelicThatFellThroughIsPricedByItsOwnTier` now 238–263.
+- P-e: `BuyingMembershipCardHalvesTheRestOfTheShop`,
+  `…WithTheCourierSetsRemovalFromItsBase` (38, not 30),
+  `…LeavesAUsedRemovalUsed`, `…UnderSmilingMaskKeepsRemovalAtFifty`,
+  `BuyingAnotherRelicChangesNoPrice`.
+- The restock (`Courier`): `WithoutItABoughtSlotIsSold`;
+  `ABoughtClassCardIsReplacedByOneOfTheSameTypeAtTheShopsOdds` (the rarity
+  replayed, the counter set to 3 and unmoved);
+  `ABoughtColorlessCardIsReplacedRareThirtyPercentOfRolls` (the roll
+  replayed, both slots); `ARestockedCardIsPricedBySetPrice`;
+  `ARestockedCardGoesThroughTheEggs`;
+  `ABoughtRelicIsReplacedFromTheBackOfTheRolledTiersPool` (pools set by hand,
+  every slot, the Shop pool untouched); `ARestockedRelicIsPricedByGetNewPrice`;
+  `ARestockedPotionIsPricedByGetNewPrice`;
+  `MembershipCardBoughtWithItPricesItsRestockWithBoth`;
+  `ABoughtPotionIsReplacedFromThePotionPools`;
+  `ARefusedPotionPurchaseRestocksNothing`;
+  `RestocksContinueTheFloorsShopGenerator`; `RemovalIsNotRestocked`.
+
+The planned "twin shops, one with a purchase, have equal shelves before it"
+became `RestocksContinueTheFloorsShopGenerator`, which checks the property it
+was for: the stocking advances the floor's generator rather than a copy, and
+each restock advances it again.
+
+**Mutations** (scratchpad `sts22/mut67.py`, each applied alone, the suite
+run without MaskOracle): 31, all detected, 30 by a failing test and M17 by
+the suite crashing. M1 both discounts rounded once; M2 Membership Card's
+discount first; M3 `gdx_round` truncates; M4 relic and potion jitter
+truncated; M5 the sale halves after the discounts; M6 removal × 0.4 with both
+relics; M7 removal takes The Courier's over Membership Card's; M8–M11
+Membership Card bought mid-shop halves nothing, leaves removal, reopens a used
+removal, or halves removal's current price; M12–M14 no card, relic or potion
+restock; M15 the class restock ignores the bought type; M16 always common;
+M17 no Power promotion (a common Power indexes an empty pool, SIGSEGV); M31
+promotes to rare; M18 colorless rare at 50%; M19 colorless keeps the slot's
+rarity; M20 a restocked sale card stays on sale; M21 no Eggs; M22 a restocked
+card priced like the opening shelf; M23 relic restock from the front; M24 a
+bought Shop relic restocks a Shop relic; M25 `generate_shop` on a copy of the
+generator; M26–M28 a restock on a fresh generator; M29 the deck gets the
+restocked card; M30 a restocked relic left sold.
+
+M2 was missed on the first run. `EveryShelfPriceIsTheUndiscountedPriceDiscounted`
+computes its expected prices with `shop_discount_for`, so a change inside that
+function moves the expectation with it, and the literal cases were 100 and
+71, which give the same price in either order. A price of 73 does not (29
+with The Courier first, 30 with Membership Card first), and is now in
+`BothDiscountsRoundOneAtATime`.
+
+**Questions as put, ruled as recommended (Rob, 2026-11-27).**
+
+- **C1. Fix the shop prices (#68) in this batch.** Recommended: yes. The
+  restock's prices need the same discount steps, and the changes are in the
+  same functions. P-a changes about half of all relic and potion prices by one
+  gold, with or without any relic.
+- **C2. Removal with both discount relics.** The decompiled code gives
+  base × 0.5, because each `applyDiscount` recomputes removal from the base.
+  `sts_lightspeed` gives base × 0.4, and wiki.gg's "a total 60%" is about
+  prices in general. Recommended: × 0.5, the decompiled code.
+- **C3. One stream for the restock.** StS spreads the restock over four
+  generators: `merchantRng` for the prices, relic tier and colorless rarity,
+  `cardRng` for the class rarity and colorless card, `potionRng` for the
+  potion, and the unseeded `MathUtils` for the class card itself.
+  `generate_shop` already puts every shop draw on the Shop stream, and an
+  unseeded draw cannot exist in an engine that must replay from its seed
+  (v2-spec §3.5). Recommended: the floor's Shop generator, continued.
