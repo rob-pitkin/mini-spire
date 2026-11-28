@@ -597,7 +597,8 @@ count of the enum: `None` is **appended** and has **no `CARD_DATABASE` row**, so
 it sits one past the last real id, the `CARD_DATABASE.size() == kNumCardTypes`
 assert still holds, and `encode_action` cannot reach it — the action space did
 not grow for it (2,135 then; 8,615 once `v2-spec.md` §6.5 added the cost
-dimension; 8,613 since the event block lost two dead ids, §6.3). In the obs it encodes as its ordinal (270), uniform with the other
+dimension; 8,613 once the event block lost two dead ids, §6.3; 8,632 with Neow's
+block and 8,633 with the chest's). In the obs it encodes as its ordinal (270), uniform with the other
 enum ordinals in the choice header rather than a special-cased `-1`.
 
 Two consequences worth knowing: `card_name` had to become total (it is

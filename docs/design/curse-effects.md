@@ -15,8 +15,9 @@ overruled, so card damage is computed when the card is played, as in StS
 All five data-only curses now have effects.
 
 4. **Built:** §6, curse acquisition: Omamori, Darkstone Periapt, Calling Bell
-   and Cursed Key's chest curse. One gap is recorded rather than built: a
-   player leaving a chest closed under Cursed Key (§6.4 D3).
+   and Cursed Key's chest curse. A player leaving a chest closed under Cursed
+   Key (§6.4 D3) was recorded as a gap, and is now built (#55,
+   `treasure-room.md`).
 
 Five curses exist as card data with no reader: Regret, Doubt, Shame, Pain and
 Normality (`card.h`'s curse block). Three of them act at the end of the turn on
@@ -619,7 +620,8 @@ the chest gets no curse.
 - Calling Bell and Cursed Key are boss relics. No boss relic can be obtained in
   an Act 1 run until Neow exists (`relic-effects.md` §6.2), so both are latent.
   (Neow shipped 2026-11-27, `neow.md`: both are reachable from its boss
-  blessing. Cursed Key's open-or-skip chest decision is task #55.)
+  blessing. Cursed Key's open-or-skip chest decision is task #55, built 2026-11-28 in
+  `treasure-room.md`.)
   Omamori and Darkstone Periapt can be obtained today, but no curse reaches a
   deck in a run yet, so they have nothing to act on.
 
@@ -666,6 +668,8 @@ now. Recommend (a): the choice cannot arise until then, and it is a new
 decision point in the treasure room's design, not part of this relic.
 **Ruled: (a).** Recorded as a known gap in `v2-spec.md` §9's auto-resolve
 table, with a task to build the decision alongside Neow.
+**Built (#55, 2026-11-28), in `treasure-room.md`:** with Cursed Key held the
+treasure room waits, and the player opens the chest or leaves it closed.
 
 **D4. Calling Bell's three relics.** StS puts them on a reward screen. The
 engine grants chest and elite relics automatically (`v2-spec.md` §6.4).

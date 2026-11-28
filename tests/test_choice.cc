@@ -440,12 +440,15 @@ TEST(ChoiceEncoding, TheV2LayoutIsTheSpecdOne) {
   // Appended after Decline (neow.md N2), so Decline kept its index.
   EXPECT_EQ(kDeclineAction, 8612);
   EXPECT_EQ(kNeowBlessingBlock, kDeclineAction + 1);
+  // Appended after Neow's block (treasure-room.md C2), so nothing moved.
+  EXPECT_EQ(kNeowBlessingBlock, 8613);
+  EXPECT_EQ(kOpenChestAction, kNeowBlessingBlock + kNumNeowBonuses);
 
   // The published total. §6's table sums to this.
-  EXPECT_EQ(kTotalActions, 8632);
+  EXPECT_EQ(kTotalActions, 8633);
 }
 
-// The guard that makes the layout non-brittle. Every one of the 8,632 indices
+// The guard that makes the layout non-brittle. Every one of the 8,633 indices
 // decodes to a block, entity, target and cost column that encode back to
 // exactly that index, and blocks appear in layout order with no backtracking. A
 // table row whose size or stride drifts from its constant fails here at every
@@ -461,7 +464,7 @@ TEST(ChoiceEncoding, EveryActionRoundTripsThroughEncodeAndDecode) {
     previous = d.block;
   }
   EXPECT_EQ(decode_action(0).block, ActionBlock::Combat);
-  EXPECT_EQ(decode_action(kTotalActions - 1).block, ActionBlock::NeowBlessing);
+  EXPECT_EQ(decode_action(kTotalActions - 1).block, ActionBlock::OpenChest);
 }
 
 // The published landmarks decode to the blocks their names claim, and a card
@@ -473,6 +476,7 @@ TEST(ChoiceEncoding, LandmarksDecodeToTheirBlocks) {
   EXPECT_EQ(decode_action(kPotionUseBlock).block, ActionBlock::PotionUse);
   EXPECT_EQ(decode_action(kDeclineAction).block, ActionBlock::Decline);
   EXPECT_EQ(decode_action(kNeowBlessingBlock).block, ActionBlock::NeowBlessing);
+  EXPECT_EQ(decode_action(kOpenChestAction).block, ActionBlock::OpenChest);
 
   const DecodedAction strike_at_2 = decode_action(encode_action(
       ActionBlock::Combat, static_cast<int>(CardId::Strike), 2, /*cost=*/3));
@@ -496,9 +500,29 @@ TEST(ChoiceEncoding, RunLayerBlocksAreRejectedInCombat) {
   for (ActionBlock b : {ActionBlock::Map, ActionBlock::RelicSelect,
                         ActionBlock::PotionUse, ActionBlock::PotionDiscard,
                         ActionBlock::EventOption, ActionBlock::RestOption,
-                        ActionBlock::Purpose, ActionBlock::TakeMaxHp}) {
+                        ActionBlock::Purpose, ActionBlock::TakeMaxHp,
+                        ActionBlock::NeowBlessing, ActionBlock::OpenChest}) {
     EXPECT_FALSE(apply_action(s, encode_action(b)))
         << "block " << static_cast<int>(b) << " accepted during combat";
+  }
+}
+
+// The same while a choice is open, which apply_action handles in its own
+// switch: there only a card selection or a decline is live.
+TEST(ChoiceEncoding, RunLayerBlocksAreRejectedDuringAChoice) {
+  CombatState s = make_minimal_state(0);
+  s.current_hand.push_back(Card{CardId::Strike});
+  s.current_hand.push_back(Card{CardId::Defend});
+  s.pending_choice = build_choice(s, ChoiceKind::UpgradeCardInHand,
+                                  kSourceStandIn);
+  ASSERT_TRUE(s.pending_choice.active());
+  for (ActionBlock b : {ActionBlock::Map, ActionBlock::RelicSelect,
+                        ActionBlock::EventOption, ActionBlock::RestOption,
+                        ActionBlock::Purpose, ActionBlock::TakeMaxHp,
+                        ActionBlock::NeowBlessing, ActionBlock::OpenChest}) {
+    EXPECT_FALSE(apply_action(s, encode_action(b)))
+        << "block " << static_cast<int>(b) << " accepted during a choice";
+    EXPECT_TRUE(s.pending_choice.active());
   }
 }
 

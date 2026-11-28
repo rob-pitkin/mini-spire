@@ -138,8 +138,10 @@ CombatState start_v1_combat(uint32_t seed);
 // │ purpose selection       │     6 │ choose WHY a card list opens (§6.1)   │
 // │ take Max HP instead     │     1 │ Singing Bowl                          │
 // │ decline / skip          │     1 │                                       │
+// │ neow blessing           │    19 │ one per NeowBonus (neow.md N2)        │
+// │ open chest              │     1 │ a chest Cursed Key held closed        │
 // └─────────────────────────┴───────┴───────────────────────────────────────┘
-//                                     = 8,613
+//                                     = 8,633
 //
 // THE POSITIONAL OPTION-SLOT CHANNEL IS GONE (§6.2). v1.0.0 indexed a choice by
 // RANK — "the 3rd card offered" — which meant the same index meant different
@@ -190,10 +192,13 @@ inline constexpr int kDeclineAction = kTakeMaxHpAction + 1;
 // rather than placed with the other run blocks, so no index before it moved
 // when it was added (8,613 before).
 inline constexpr int kNeowBlessingBlock = kDeclineAction + 1;
-inline constexpr int kTotalActions = kNeowBlessingBlock + kNumNeowBonuses;
+// Open the closed chest (treasure-room.md, Rob C2); leaving it closed is
+// Decline. Appended last for the same reason (8,632 before).
+inline constexpr int kOpenChestAction = kNeowBlessingBlock + kNumNeowBonuses;
+inline constexpr int kTotalActions = kOpenChestAction + 1;
 
-static_assert(kTotalActions == 8632,
-              "the v2 action space is 8,632 actions (v2-spec.md §6). If this "
+static_assert(kTotalActions == 8633,
+              "the v2 action space is 8,633 actions (v2-spec.md §6). If this "
               "fires, a block size changed — update the spec table too, do not "
               "just move the number.");
 
@@ -213,8 +218,9 @@ enum class ActionBlock : uint8_t {
   TakeMaxHp,
   Decline,
   NeowBlessing,
+  OpenChest,
 };
-inline constexpr int kNumActionBlocks = 13;
+inline constexpr int kNumActionBlocks = 14;
 
 // A block is entities × costs × targets, laid out entity-major, then cost, then
 // target: index = first + (entity * costs + cost) * targets + target.
@@ -248,6 +254,7 @@ inline constexpr std::array<ActionBlockSpan, kNumActionBlocks> kActionBlocks = {
     {kTakeMaxHpAction, 1, 1, 1},
     {kDeclineAction, 1, 1, 1},
     {kNeowBlessingBlock, kNumNeowBonuses, 1, 1},
+    {kOpenChestAction, 1, 1, 1},
 }};
 
 // The blocks tile [0, kTotalActions) in order: each starts where the last

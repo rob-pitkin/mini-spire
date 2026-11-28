@@ -67,11 +67,12 @@ it exists. Sections not listed here have no code behind them yet.
 | 4.2 | potion drops, elite relics, treasure chests | ✅ `run_state.cc` |
 | 4.3 | shops: 5 class cards + 2 colorless + 3 relics + 3 potions, pricing, sale slot, removal | ✅ **complete** — the colorless slots landed with the colorless card effects |
 | 5.1 | `RelicId` (140) and `PotionId` (33) vocabularies | ✅ `relic.{h,cc}`, `potion.{h,cc}` |
-| 3.0.1 | relics/potions as first-class `CombatState` | ✅ held, observed and usable; relic effects 137/140 (`relic-effects.md` §7), potion effects 33/33 (`potion-effects.md` §8 steps 1–6; the TUI belt is step 7) |
+| 3.0.1 | relics/potions as first-class `CombatState` | ✅ held, observed and usable; relic effects 138/140 (`relic-effects.md` §7), potion effects 33/33 (`potion-effects.md` §8 steps 1–6; the TUI belt is step 7) |
 | 4.4 | Neow | ✅ `src/neow.{h,cc}`, `RunState::choose_neow_blessing` (task #64, `neow.md`) |
+| 4 | the treasure room's closed chest (Cursed Key) | ✅ `RunState::open_treasure_chest` / `leave_chest_closed` (task #55, `treasure-room.md`) |
 | 8 | rest sites (rest / smith) | ✅ `run_state.cc` |
-| 5 | the v2 observation | ❌ — the env still emits v1.0.0's 1,772 floats |
-| 6 | entity-indexed actions | ❌ — the positional option-slot channel is still live |
+| 5 | the v2 observation | ❌ — `CombatEnv` emits its combat observation, 4,111 floats (`CombatEnv.OBS_SIZE`), not this layout. §5.2's table was sized on v1.0.0's 1,772-float prefix and needs a recount against it (task #9) |
+| 6 | entity-indexed actions | ✅ the layout and the combat block (`kActionBlocks`, `encode_action`; the option-slot channel went in `a9198af`). The run-layer blocks have no dispatch or mask yet (task #9) |
 | 7 | run reward | ❌ |
 
 Nothing in the run layer is exposed to Python yet: `RunState` has no bindings and
@@ -86,8 +87,8 @@ no Gymnasium surface, so it is exercised only by `ctest`.
 | `POTIONS` | 33 |
 | `EVENTS` | 25 |
 | `EVENT_OPTIONS` | 56 (§6.3) |
-| **observation** | **4,115 floats** (2.32× v1.0.0) |
-| **action space** | **8,613** (78% of it the combat card × cost × target block, §6.5; 2,135 before the cost dimension) |
+| **observation** | **4,141 floats** as designed in §5.2 (2.34× v1.0.0), pending the recount in the row above |
+| **action space** | **8,633** (78% of it the combat card × cost × target block, §6.5; 2,135 before the cost dimension) |
 
 Every one of these is **Act 1-reachable content only** — no reserved indices for
 acts 2–3 (§5.1 rule 5).
@@ -520,7 +521,7 @@ set — exactly how combat already works. It is not one decision.
 | 4 | `shop` | entering a merchant node | player leaves |
 | 5 | `rest` | entering a rest node | an option is taken |
 | 6 | `event` | entering an event node | event resolves |
-| 7 | `treasure` | entering a treasure node | chest opened |
+| 7 | `treasure` | entering a treasure node | chest opened, or left closed (a decision only while Cursed Key is held, below) |
 
 **RESOLVED (Rob, 2026-08-13): `treasure` is a deterministic pass-through.** An
 Act 1 treasure chest grants exactly one relic and the player has no choice, so
@@ -534,6 +535,15 @@ no benefit. Which relic the chest grants is drawn from the `relic` stream (§3.5
 Being a pass-through, entering the room opens the chest **and leaves it**: the
 phase is set, the chest resolves, and the run returns to `map` in one step. It
 never waits for an action, because there is none to wait for.
+
+**Amended (Rob, 2026-11-28, `treasure-room.md` C1): except while Cursed Key is
+held.** "The player has no choice" was never literally true: `TreasureRoom` is
+`COMPLETE` from construction, so its proceed button never waits on the chest.
+What holds is that leaving a chest closed never pays, and Cursed Key, which
+puts a curse on every non-boss chest opened, is the one exception. With it
+held, the room waits with the chest's size showing (each size has its own
+sprite). The `OpenChest` action opens it, and Decline leaves it closed and
+draws nothing (§6, task #55).
 
 #### 4.0.1 What a chest contains
 
@@ -1278,8 +1288,9 @@ run-content generation rather than only for counting.
 | 18 | pending purpose | **~6** | which card-selection purpose is live (§6.1) |
 | 19 | offer prices | 270+140+33 = **443** | see §5.9 |
 | 20 | Neow blessings | 19 + 4 = **23** | the 19 bonuses offered (multi-hot), and slot 2's drawback (one-hot of 4); zero outside `neow`. The amounts follow from the player block's HP and Max HP. Recorded for task #9, not built (`neow.md` N6) |
+| 21 | closed chest | **3** | one-hot of the waiting chest's size (small, medium, large), the part of a closed chest a human sees; zero unless a chest waits (Cursed Key, §4). Recorded for task #9, not built (`treasure-room.md` §4.5) |
 
-**Total = 4,138 floats** (**2.34×** v1.0.0's 1,772; 4,115 before block 20). Dominated by the pile planes
+**Total = 4,141 floats** (**2.34×** v1.0.0's 1,772; 4,138 before block 21, 4,115 before block 20). Dominated by the pile planes
 and the map.
 
 > **Rulings for when the observation work is sequenced (Rob, 2026-09-14).** The
@@ -1548,16 +1559,17 @@ every state, forever — never "the *k*th option offered".
 | take Max HP instead | 1 | Singing Bowl |
 | decline / skip / leave | 1 | |
 | neow blessing | **19** | one per Neow bonus, which names its slot (§4.4, `neow.md` N2). Appended after decline, so no earlier index moved |
+| open chest | 1 | open the chest Cursed Key holds closed (§4, `treasure-room.md` C2). Leaving it closed is decline. Appended last |
 
-**Total = 8,632** actions (8,613 before the Neow block; 8,615 until the event
-block lost two dead ids, §6.3).
+**Total = 8,633** actions (8,632 before the chest action; 8,613 before the Neow
+block; 8,615 until the event block lost two dead ids, §6.3).
 
 Of that, **6,750 (78%) is the combat card×cost×target block**. It was 1,350
 (card × target) until §6.5 added the cost dimension; the action count was 2,135
-then. Everything the run layer adds comes to **801** plus the card-selection
-block's cost dimension: 105 + 270 + 140 + 165 + 33 + 56 + 5 + 6 + 1 + 1 + 19
-(782 before the Neow block; this line said 786, which did not sum from the
-table). Width is cheap: the mask walks the hand and the option
+then. Everything the run layer adds comes to **802** plus the card-selection
+block's cost dimension: 105 + 270 + 140 + 165 + 33 + 56 + 5 + 6 + 1 + 1 + 19 + 1
+(801 before the chest action, 782 before the Neow block; this line once said
+786, which did not sum from the table). Width is cheap: the mask walks the hand and the option
 list, never the action space (`decision-points.md` §3).
 
 ### 6.1 The purpose collision
@@ -1894,6 +1906,7 @@ the shaped one, so shaping never touches a reported metric.
 | shop | 14 slots: 5 coloured cards, 2 colorless, 3 potions, 3 relics, 1 removal | multiple purchases; Courier restocks; prices are computed like `effective_cost` |
 | rest | up to **5** | rest, smith, + Lift/Toke/Dig from Girya/Peace Pipe/Shovel. **Recall is excluded** — Act 4 only. Act 1 at A0 offers exactly rest and smith until relics land. |
 | event | 2–4 | globally-enumerated option ids — see §6.3 |
+| treasure | open, or leave closed | **only while Cursed Key is held**; otherwise a pass-through with no decision (§4, `treasure-room.md`) |
 | combat | v1.0.0's action space | entity-indexed (§6.2) |
 
 **Neow is always the 4-blessing set (Rob, 2026-08-13).** The real game offers a
@@ -1917,8 +1930,13 @@ would change the run's distribution.
 |---|---|
 | **Match and Keep!** (shrine: 12 face-down cards, 6 pairs, duplicate entities) | engine picks uniformly at random: each of the 5 attempts flips two face-down cards chosen uniformly from those left, with no memory of earlier flips, on the `AutoResolve` stream (Rob E9, 2026-10-22, `events.md`). It finds fewer pairs than a person, who remembers what was turned over |
 | **Frozen Eye** (shows draw-pile *order*; informational, so auto-resolve does not apply) | **excluded from the shop pool** — the only true exclusion |
-| **Cursed Key: leaving a chest closed** (a human can skip a non-boss chest to avoid its curse) | the engine always opens the chest. **Temporary** (Rob, 2026-10-18, `curse-effects.md` §6.4 D3): the open-or-skip decision lands with Neow, which is what makes Cursed Key reachable |
 
+> **Cursed Key's closed chest left this table (#55, 2026-11-28).** It was
+> listed as "the engine always opens the chest" until Neow made Cursed Key
+> obtainable (`curse-effects.md` §6.4 D3). With Cursed Key held the treasure
+> room is now a decision: open the chest, or leave it closed (§4,
+> `treasure-room.md`).
+>
 > **Gambling Chip left this table (Rob, 2026-10-05).** It was listed as "engine
 > discards nothing" because the engine could not express "discard any number".
 > Multi-select (`colorless-effects.md` D1) added that for Purity, and Gambling
@@ -2113,7 +2131,7 @@ a Linear board disagrees with it, the spec wins.
    design was built around). ⚠️ Lift/Toke/Dig need relics.
 7. Shops ✅ — all 14 slots stock, including the 2 colorless ones, which waited
    on the colorless card effects (`colorless-effects.md`). Relic and potion
-   effects are the remainder of this step: relics 137/140
+   effects are the remainder of this step: relics 138/140
    (`relic-effects.md` §7), potions 33/33 (`potion-effects.md` §8).
    Events: designed and ruled (`events.md`, 2026-10-22), built in that
    document's five steps (§8 there), all built (2026-11-08).
@@ -2278,6 +2296,7 @@ implement the spec.
 | 27 | Neow Max HP changes are flat per character (row 12) | **`(int)(max_hp × 0.1f)`**, doubled for the tier-3 gain (§4.4, `neow.md` N1) | Decompiled `NeowReward.hp_bonus`. Row 12 trusted wiki.gg's Silent values, which contradict themselves: −7 for the loss and +6 for the gain, from one field. Same numbers for the Ironclad. |
 | 28 | Neow's no-op `r.random(0, 0)` must be drawn or the stream desynchronises | **not drawn** (§4.4, `neow.md` N4) | True only of a bit-exact `java.util.Random` port. The engine's `mt19937` streams never line up with StS's. |
 | 29 | A run starts with 0 gold | **99** (§2, task #69) | Decompiled `Ironclad.getLoadout`. Not a spec decision: `RunState::gold` defaulted to 0 and no doc stated an amount. |
+| 30 | `treasure` is a pass-through because "the player has no choice" (§4) | **the player can always leave a chest closed**; it pays only with Cursed Key held, so the room waits for that decision then (§4, `treasure-room.md`, task #55) | Decompiled `TreasureRoom`: the room is `COMPLETE` from construction, so the proceed button never waited on the chest. The ruling's conclusion held for every case but Cursed Key, whose gap was recorded (`curse-effects.md` D3) while Cursed Key was unobtainable. |
 
 ### Standing traps
 

@@ -512,7 +512,8 @@ PYBIND11_MODULE(_core, m) {
       .value("Purpose", ActionBlock::Purpose)
       .value("TakeMaxHp", ActionBlock::TakeMaxHp)
       .value("Decline", ActionBlock::Decline)
-      .value("NeowBlessing", ActionBlock::NeowBlessing);
+      .value("NeowBlessing", ActionBlock::NeowBlessing)
+      .value("OpenChest", ActionBlock::OpenChest);
 
   py::class_<DecodedAction>(m, "DecodedAction")
       .def_readonly("block", &DecodedAction::block)
@@ -714,6 +715,8 @@ PYBIND11_MODULE(_core, m) {
       .def_readonly_static("PURPOSE_BLOCK", &kPurposeBlock)
       .def_readonly_static("TAKE_MAX_HP_ACTION", &kTakeMaxHpAction)
       .def_readonly_static("DECLINE_ACTION", &kDeclineAction)
+      .def_readonly_static("NEOW_BLESSING_BLOCK", &kNeowBlessingBlock)
+      .def_readonly_static("OPEN_CHEST_ACTION", &kOpenChestAction)
       // Still published: the OBSERVATION's choice block remains positional
       // (slot i describes the i-th offered card), and this is its slot count.
       .def_readonly_static("NUM_OPTION_SLOTS", &kNumOptionSlots)

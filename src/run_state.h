@@ -33,7 +33,8 @@ enum class Phase {
   Shop,       // merchant node; exits when the player leaves
   Rest,       // rest node; exits when an option is taken
   Event,      // event node; exits when the event resolves
-  Treasure,   // chest — a deterministic pass-through, no agent decision (§4)
+  Treasure,   // chest — a pass-through, unless Cursed Key is held: then it
+              // waits for open or leave-closed (treasure-room.md)
 };
 
 inline constexpr int kNumPhases = 8;
@@ -451,6 +452,16 @@ struct RunState {
   // rare card and its transforms. Kept, because a transform draws when its
   // deck choice resolves, after the blessing was chosen.
   std::mt19937 neow_rng;
+
+  // --- the treasure room (docs/design/treasure-room.md) ---
+
+  // A chest waiting for the player to open it or leave it closed. Set on
+  // entering a treasure room only while Cursed Key is held (Rob, C1): without
+  // it, leaving a chest closed never pays, so the room opens the chest and
+  // exits as it always did. Holds the size because the size is all a player
+  // sees of a closed chest (each size has its own sprite); the tier and the
+  // gold stay hidden until it opens. Empty everywhere else.
+  std::optional<ChestSize> closed_chest;
 
   // What an event put on its room's reward list before starting a fight
   // (events.md §4.6): one gold reward, merged as addGoldToRewards merges, and
@@ -877,6 +888,19 @@ struct RunState {
   // Opens a treasure chest: rolls its size, then gold and the relic tier from
   // a SINGLE shared roll (§4).
   void open_chest();
+
+  // The size of this floor's chest: the first draw of the floor's Relic stream,
+  // which is the draw open_chest makes, so a chest shown closed opens as that
+  // size. Draws from a fresh copy of the stream and advances nothing.
+  ChestSize floor_chest_size() const;
+
+  // The closed chest's two answers (treasure-room.md §4.3). The OpenChest
+  // action opens it, then leaves the room; Decline leaves it closed and draws
+  // nothing (no curse, no relic off the pools, no relic charge spent). Each
+  // returns false and changes nothing unless a chest is closed (which implies
+  // Phase::Treasure), or while a deck choice is open.
+  bool open_treasure_chest();
+  bool leave_chest_closed();
 
   // --- shops (§4.3) ---
 

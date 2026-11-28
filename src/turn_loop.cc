@@ -1903,6 +1903,7 @@ bool apply_action_inner(CombatState& state, int action) {
       case ActionBlock::Purpose:
       case ActionBlock::TakeMaxHp:
       case ActionBlock::NeowBlessing:
+      case ActionBlock::OpenChest:
         return false;
     }
     return false;
@@ -1950,6 +1951,7 @@ bool apply_action_inner(CombatState& state, int action) {
     case ActionBlock::TakeMaxHp:
     case ActionBlock::Decline:
     case ActionBlock::NeowBlessing:
+    case ActionBlock::OpenChest:
       return false;
   }
   return false;

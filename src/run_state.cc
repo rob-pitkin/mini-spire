@@ -1120,6 +1120,45 @@ int chest_gold_for_roll(ChestSize size, int roll) {
   return roll < kChestGoldChances[s] ? kChestGoldAmounts[s] : 0;
 }
 
+namespace {
+
+// The chest's size: the FIRST draw of its stream. open_chest and
+// floor_chest_size both take it through here, so a chest shown closed and the
+// chest that then opens are the same draw (treasure-room.md §4.4).
+ChestSize roll_chest_size(std::mt19937& rng) {
+  return chest_size_for_roll(std::uniform_int_distribution<int>(0, 99)(rng));
+}
+
+}  // namespace
+
+ChestSize RunState::floor_chest_size() const {
+  std::mt19937 rng =
+      make_stream(run_seed, RngStream::Relic, static_cast<uint32_t>(floor));
+  return roll_chest_size(rng);
+}
+
+// closed_chest alone says a chest is waiting: only entering a treasure room
+// sets it, both answers clear it, and the map is shut in between, so it implies
+// Phase::Treasure and a live run.
+bool RunState::open_treasure_chest() {
+  if (!closed_chest || has_pending_deck_choice()) return false;
+  closed_chest.reset();
+  open_chest();
+  // A Bottled relic from the chest holds this exit until its deck choice is
+  // answered, as on arrival (leave_room).
+  leave_room();
+  return true;
+}
+
+bool RunState::leave_chest_closed() {
+  if (!closed_chest || has_pending_deck_choice()) return false;
+  // Nothing is drawn: no curse, no relic popped off the pools, and Matryoshka
+  // and N'loth's Hungry Face keep their charges for the next chest.
+  closed_chest.reset();
+  leave_room();
+  return true;
+}
+
 void RunState::open_chest() {
   // Cursed Key (curse-effects.md §6.3): AbstractChest.open fires onChestOpen
   // BEFORE the chest rolls or adds anything, so the curse is in the deck before
@@ -1127,8 +1166,9 @@ void RunState::open_chest() {
   // pick over CURSE_POOL, which is getCurse's ten. StS draws it from cardRng,
   // the card-reward stream; this is the floor's card stream, which a treasure
   // floor never otherwise draws from (Rob, D2). Every chest here is a non-boss
-  // chest. The engine opens every chest; that a human could leave one closed
-  // to avoid the curse is a recorded gap (Rob, D3).
+  // chest. With Cursed Key held the room waits for the player, who may leave
+  // the chest closed instead (treasure-room.md, #55); this runs only once they
+  // open it.
   if (has_relic(RelicId::CursedKey)) {
     add_card(Card{draw_from(CURSE_POOL, card_rng_for_floor())});
   }
@@ -1141,8 +1181,7 @@ void RunState::open_chest() {
   std::mt19937 rng =
       make_stream(run_seed, RngStream::Relic, static_cast<uint32_t>(floor));
 
-  const int size_roll = std::uniform_int_distribution<int>(0, 99)(rng);
-  const ChestSize size = chest_size_for_roll(size_roll);
+  const ChestSize size = roll_chest_size(rng);
 
   // ONE roll decides both whether there is gold and which tier the relic is,
   // and the correlation that creates is the mechanic rather than a side effect
@@ -2052,12 +2091,20 @@ void RunState::enter_room(RoomType room, bool unknown_node) {
       generate_shop();
       break;
     case RoomType::Treasure:
-      // A deterministic pass-through: one relic, no choice (§4). The chest is
-      // opened on arrival rather than offering a decision — and the room then
-      // EXITS, which is what makes it a pass-through. Setting the phase without
-      // leaving would strand the run on floor 9, where every generated map puts
-      // a chest.
       phase = Phase::Treasure;
+      // With Cursed Key held, opening costs a curse, so the player may leave
+      // the chest closed: the room waits with its size showing, and
+      // open_treasure_chest or leave_chest_closed exits it (treasure-room.md,
+      // Rob C1). StS's TreasureRoom is COMPLETE from construction, so its
+      // proceed button never waited on the chest.
+      if (has_relic(RelicId::CursedKey)) {
+        closed_chest = floor_chest_size();
+        break;
+      }
+      // Otherwise a pass-through (§4): leaving a chest closed never pays, so it
+      // opens on arrival and the room EXITS in the same call. Setting the phase
+      // without leaving would strand the run on floor 9, where every generated
+      // map puts a chest.
       open_chest();
       leave_room();
       break;
