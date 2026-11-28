@@ -1162,10 +1162,12 @@ TEST(RewardRelics, GoldenIdolPaysTwentyFivePercentMore) {
     const RunState rich =
         fight_and_win({RelicId::GoldenIdol}, EncounterPool::Weak, s);
     // The bonus is rounded and added, so the result is the base plus
-    // lround(base * 0.25).
+    // lround(base * 0.25). The base is the fight's gold, over the 99 a run
+    // starts with.
+    const int base = bare.gold - kIroncladStartingGold;
     const int expected =
-        bare.gold + static_cast<int>(std::lround(bare.gold * 0.25f));
-    EXPECT_EQ(rich.gold, expected) << "seed " << s << ", base " << bare.gold;
+        bare.gold + static_cast<int>(std::lround(base * 0.25f));
+    EXPECT_EQ(rich.gold, expected) << "seed " << s << ", base " << base;
   }
 }
 
@@ -1174,7 +1176,7 @@ TEST(RewardRelics, GoldenIdolPaysTwentyFivePercentMore) {
 TEST(RewardRelics, EctoplasmMeansNoGoldAtAll) {
   const RunState run =
       fight_and_win({RelicId::Ectoplasm}, EncounterPool::Weak);
-  EXPECT_EQ(run.gold, 0) << "Ectoplasm gained gold";
+  EXPECT_EQ(run.gold, kIroncladStartingGold) << "Ectoplasm gained gold";
 }
 
 // Ectoplasm is applied last, so it overrides Golden Idol rather than racing it.
@@ -1183,7 +1185,7 @@ TEST(RewardRelics, EctoplasmMeansNoGoldAtAll) {
 TEST(RewardRelics, EctoplasmBeatsGoldenIdol) {
   const RunState run = fight_and_win(
       {RelicId::GoldenIdol, RelicId::Ectoplasm}, EncounterPool::Weak);
-  EXPECT_EQ(run.gold, 0);
+  EXPECT_EQ(run.gold, kIroncladStartingGold);
 }
 
 // --------------------------------------------- card reward screen size
@@ -1526,8 +1528,9 @@ TEST(Chest, EctoplasmRefusesChestGold) {
     held.open_chest();
 
     EXPECT_EQ(held.relics.back().id, control.relics.back().id) << "seed " << seed;
-    EXPECT_EQ(held.gold, 0) << "seed " << seed << ": the chest paid "
-                            << control.gold << " through Ectoplasm";
+    EXPECT_EQ(held.gold, kIroncladStartingGold)
+        << "seed " << seed << ": the chest paid "
+        << control.gold - kIroncladStartingGold << " through Ectoplasm";
   }
 }
 
@@ -1830,8 +1833,9 @@ TEST(PotionDrops, WhiteBeastStatueGuaranteesADrop) {
 TEST(RunLayerRelics, MawBankPaysOnEnteringARoom) {
   RunState run = RunState::start(1);
   run.obtain_relic(RelicId::MawBank);
+  const int before = run.gold;
   run.enter_room(RoomType::Rest);
-  EXPECT_EQ(run.gold, kMawBankGold);
+  EXPECT_EQ(run.gold, before + kMawBankGold);
 }
 
 // onEnterRoom has no room check. Written as a shop effect it would pass a
@@ -1839,16 +1843,18 @@ TEST(RunLayerRelics, MawBankPaysOnEnteringARoom) {
 TEST(RunLayerRelics, MawBankPaysOnEveryRoomNotJustShops) {
   RunState run = RunState::start(1);
   run.obtain_relic(RelicId::MawBank);
+  const int before = run.gold;
   run.enter_room(RoomType::Rest);
   run.enter_room(RoomType::Shop);
-  EXPECT_EQ(run.gold, 2 * kMawBankGold);
+  EXPECT_EQ(run.gold, before + 2 * kMawBankGold);
 }
 
 TEST(RunLayerRelics, MawBankStopsForeverOnceGoldIsSpent) {
   RunState run = RunState::start(1);
   run.obtain_relic(RelicId::MawBank);
+  const int before = run.gold;
   run.enter_room(RoomType::Rest);
-  ASSERT_EQ(run.gold, kMawBankGold);
+  ASSERT_EQ(run.gold, before + kMawBankGold);
 
   run.spend_gold(5);
   const int after_spending = run.gold;
@@ -1864,9 +1870,10 @@ TEST(RunLayerRelics, MawBankStopsForeverOnceGoldIsSpent) {
 TEST(RunLayerRelics, AZeroGoldPaymentDoesNotUseUpMawBank) {
   RunState run = RunState::start(1);
   run.obtain_relic(RelicId::MawBank);
+  const int before = run.gold;
   run.spend_gold(0);
   run.enter_room(RoomType::Rest);
-  EXPECT_EQ(run.gold, kMawBankGold);
+  EXPECT_EQ(run.gold, before + kMawBankGold);
 }
 
 // Through the SHOP, not a direct spend_gold call. The four buy_* paths are the
@@ -1960,10 +1967,12 @@ TEST(RunLayerRelics, CeramicFishPaysNineForEachCardAdded) {
 
 // add_card deals the starter deck too, so a relic held at that moment would pay
 // ten times. Ceramic Fish cannot be held on floor 0 — asserted because the
-// alternative is a 90-gold head start nothing else would notice.
-TEST(RunLayerRelics, ARunStartsWithNoGold) {
+// alternative is a 90-gold head start nothing else would notice. The run holds
+// the loadout's 99 and nothing more (neow.md N7).
+TEST(RunLayerRelics, ARunStartsWithTheLoadoutsGoldAndNoMore) {
   RunState run = RunState::start(1);
-  EXPECT_EQ(run.gold, 0);
+  EXPECT_EQ(run.gold, kIroncladStartingGold);
+  EXPECT_EQ(kIroncladStartingGold, 99);
 }
 
 // ------------------------------------------------------------ the Eggs (§6.19)
@@ -2126,9 +2135,9 @@ TEST(EggRelics, EveryShopCardIsPreviewed) {
 
 TEST(RunLayerRelics, OldCoinPaysThreeHundredOnPickup) {
   RunState run = RunState::start(1);
-  ASSERT_EQ(run.gold, 0);
+  const int before = run.gold;
   run.obtain_relic(RelicId::OldCoin);
-  EXPECT_EQ(run.gold, kOldCoinGold);
+  EXPECT_EQ(run.gold, before + kOldCoinGold);
 }
 
 // Old Coin's payout goes through gain_gold like every other gain, so the run
@@ -2136,26 +2145,29 @@ TEST(RunLayerRelics, OldCoinPaysThreeHundredOnPickup) {
 TEST(RunLayerRelics, EctoplasmRefusesOldCoinsGold) {
   RunState run = RunState::start(1);
   run.obtain_relic(RelicId::Ectoplasm);
+  const int before = run.gold;
   run.obtain_relic(RelicId::OldCoin);
-  EXPECT_EQ(run.gold, 0);
+  EXPECT_EQ(run.gold, before);
 }
 
 TEST(RunLayerRelics, EctoplasmRefusesMawBanksGold) {
   RunState run = RunState::start(1);
   run.obtain_relic(RelicId::Ectoplasm);
   run.obtain_relic(RelicId::MawBank);
+  const int before = run.gold;
   run.enter_room(RoomType::Rest);
-  EXPECT_EQ(run.gold, 0);
+  EXPECT_EQ(run.gold, before);
 }
 
 TEST(RunLayerRelics, TinyHousePaysGoldMaxHpAndAPotion) {
   RunState run = RunState::start(1);
   const int max_before = run.max_hp;
+  const int gold_before = run.gold;
   const size_t deck_before = run.master_deck.size();
 
   run.obtain_relic(RelicId::TinyHouse);
 
-  EXPECT_EQ(run.gold, kTinyHouseGold);
+  EXPECT_EQ(run.gold, gold_before + kTinyHouseGold);
   EXPECT_EQ(run.max_hp, max_before + kTinyHouseMaxHp);
   EXPECT_EQ(run.potions.size(), 1u);
   // The deck does not grow — a statement about THIS engine, not about StS.

@@ -126,6 +126,11 @@ A run does **not** begin in combat. `reset()` returns an observation in the
 `neow` phase. This differs from v1.0.0 and is the first thing an implementer
 will trip on.
 
+**The starting state** is the Ironclad's loadout (decompiled
+`Ironclad.getLoadout`): 80/80 HP, **99 gold**, the 10-card starter deck,
+Burning Blood, 3 potion slots. The engine started runs at 0 gold until task
+#69 (`neow.md` N7, Rob 2026-11-27).
+
 **On episode length.** ~400–700 is an **estimate**, and it is built from:
 
 - **One step is one card**, so a turn playing 3 cards is 4 steps with end-turn.

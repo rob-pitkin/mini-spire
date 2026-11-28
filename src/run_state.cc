@@ -74,6 +74,7 @@ RunState RunState::start(uint64_t run_seed) {
   run.floor = 0;
   run.hp = IRONCLAD_MAX_HP;
   run.max_hp = IRONCLAD_MAX_HP;
+  run.gold = kIroncladStartingGold;
 
   // The starter relic. Every Ironclad run begins holding Burning Blood, and the
   // relic vocabulary's count depends on it: Black Blood is excluded from the 141

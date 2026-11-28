@@ -159,6 +159,11 @@ RelicTier chest_tier_for_roll(ChestSize size, int roll);
 // 0 when this roll pays no gold.
 int chest_gold_for_roll(ChestSize size, int roll);
 
+// A run's opening gold: Ironclad.getLoadout's CharSelectInfo(…, 80, 80, 0, 99,
+// 5, …), which AbstractPlayer.initializeClass reads as `gold = info.gold`
+// (neow.md N7, task #69).
+inline constexpr int kIroncladStartingGold = 99;
+
 // --- shops (§4.3) ---
 
 // Base prices by card rarity: common, uncommon, rare.
@@ -365,7 +370,7 @@ struct RunState {
 
   int hp = IRONCLAD_MAX_HP;
   int max_hp = IRONCLAD_MAX_HP;
-  int gold = 0;
+  int gold = kIroncladStartingGold;
 
   // The truth about what the player owns. Combat gets a copy.
   std::vector<Card> master_deck;

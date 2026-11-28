@@ -30,8 +30,8 @@ TEST(Gold, ANormalFightPaysTenToTwenty) {
     RunState run = RunState::start(s);
     run.begin_combat(EncounterPool::Weak);
     run.end_combat();
-    EXPECT_GE(run.gold, 10) << "seed " << s;
-    EXPECT_LE(run.gold, 20) << "seed " << s;
+    EXPECT_GE(run.gold - kIroncladStartingGold, 10) << "seed " << s;
+    EXPECT_LE(run.gold - kIroncladStartingGold, 20) << "seed " << s;
   }
 }
 
@@ -69,7 +69,7 @@ TEST(Gold, ALostFightPaysNothing) {
   run.begin_combat(EncounterPool::Weak);
   run.combat.character.hp = 0;
   run.end_combat();
-  EXPECT_EQ(run.gold, 0);
+  EXPECT_EQ(run.gold, kIroncladStartingGold);
 }
 
 // ------------------------------------------------------------- shop stock
