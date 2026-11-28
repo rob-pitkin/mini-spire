@@ -14,11 +14,13 @@ env and a Textual TUI.
 | 3 — RL baseline | ✅ | MaskablePPO trains; **M1** reached on the v0.x environment |
 | 4 — Benchmarks | ✅ | 438k engine / 259k end-to-end steps/sec; **M2** |
 
-**v2.0.0 is in progress, at `docs/design/v2-spec.md` §11 step 7.** Built: the run
-state, sequential fights, card rewards, the map and path choice, rest sites, and
-shops except the two colorless card slots. Relic effects are 69 of 140. Potion
-effects and events are not started. §11 is the authority on build order; this
-file tracks phases, not sequence.
+**v2.0.0 is in progress, past `docs/design/v2-spec.md` §11 step 7.** Built: the
+run state, sequential fights, card rewards, the map and path choice, rest
+sites, all 14 shop slots, the 25 Act 1 events, Neow, the treasure room, relic
+effects (138 of 140) and potion effects (33 of 33). Left: the run environment
+(actions, mask, observation, reward and the Python surface), then bosses
+(§11 step 8), in that order (Rob, 2026-11-28). §11 is the authority on build
+order; this file tracks phases, not sequence.
 
 ## The reordering, and why
 
@@ -33,8 +35,8 @@ environment posed the real problem.
 
 M1's result illustrates the cost of not noticing this: a PPO agent won 100% of
 fights when the observation was 45 floats and the pool was 6 cards. The
-environment is now 1772 floats and 189 cards. That result does not transfer, and
-a comparison run today would age the same way.
+environment v1.0.0 shipped is 1,772 floats and 189 cards. That result does not
+transfer, and a comparison run today would age the same way.
 
 **So expansion comes first.** M3 moves after v2.0.0.
 
@@ -145,12 +147,14 @@ machinery each needs.
       design. (§11 step 6; Lift, Toke and Dig came with the campfire relics.)
 - [x] **Path choice** — needs a map to exist at all. New state, new
       observation. (§11 step 5; the map observation blocks are not built yet.)
-- [ ] **Events** — most varied; many are bespoke one-offs. Not started.
-- [ ] **Shops** — most complex: multiple purchases, prices, gold as a resource.
+- [x] **Events** — most varied; many are bespoke one-offs. All 25 Act 1
+      events (`docs/design/events.md`, task #7).
+- [x] **Shops** — most complex: multiple purchases, prices, gold as a resource.
       Miles reported shops as his most computationally expensive decision.
-      **Built**, all 14 slots: class cards, the 2 colorless slots, relics,
-      potions, the sale slot and removal. Potions can be bought but not yet
-      drunk — potion effects are their own piece of §11 step 7.
+      All 14 slots: class cards, the 2 colorless slots, relics, potions, the
+      sale slot and removal, with The Courier's restock.
+- [x] **Neow** — the run's first decision: four blessings
+      (`docs/design/neow.md`, task #64).
 
 ### Phase 7 — a complete act
 
