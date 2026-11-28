@@ -128,7 +128,7 @@ reward = terminal(win / loss)  +  γ·Φ(s') − Φ(s)
 |---|---|
 | `terminal` | The actual objective, and the largest signal. A completed run is what the agent is for. |
 | `α · floors_cleared` | Dense progress. With γ≈1 this is ≈ a constant per floor cleared. |
-| `β · (hp/max_hp)` | Keeps HP legible as a resource without making hoarding profitable. |
+| `β · (hp/HP_REF)` | Keeps HP legible as a resource without making hoarding profitable. (Read `hp/max_hp` until 2026-11-28, after the correction above; found writing `run-env.md` step 3.) |
 
 Note that "a constant reward per floor cleared" — the first instinct — turns out
 to be approximately the potential-based form already, for `Φ = α·floors` at
@@ -197,7 +197,7 @@ it.**
 def potential(state) -> float:
     if state.is_terminal:
         return 0.0                      # required, not an optimisation
-    return ALPHA * state.floors_cleared + BETA * (state.hp / state.max_hp)
+    return ALPHA * state.floors_cleared + BETA * (state.hp / HP_REF)  # HP_REF = 80, a constant (§4)
 
 # in step():
 shaped = terminal_reward + GAMMA * potential(next_state) - potential(prev_state)

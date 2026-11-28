@@ -1,8 +1,9 @@
 # The run environment (#9)
 
 Status: **step 1 agreed and built (Rob, 2026-11-28: R1–R4, §2.6; 34fda09).**
-Step 2 (§4) ruled 2026-11-28 (O1–O8, O4 as (c)) and built (§4.6). Steps 3–4
-are outlined in §3.
+Step 2 (§4) ruled 2026-11-28 (O1–O8, O4 as (c)) and built (§4.6; 6a14db4,
+f05bd9f). Step 3 ruled 2026-11-28 (S1–S5 as recommended) and built (§5.2). Step 4 is
+outlined in §3.
 
 Rob placed this before bosses (#8) on 2026-11-28. v2-spec §5–8 and
 `run-reward.md` design most of it. What does not exist is any code that lets an
@@ -24,9 +25,10 @@ Each step ends somewhere testable, as v2-spec §11 asks.
    v1.0.0's 1,772-float combat prefix, and `CombatEnv.OBS_SIZE` is now 4,111.
    Then its open questions (§3.1 here) and the encoder.
 3. **Reward and the step cap.** `run-reward.md`'s potential-based shaping, and
-   v2-spec §12's 10,000-step truncation.
-4. **The Python surface.** A C++ `RunEnv` like `CombatEnv`, its bindings and a
-   Gymnasium wrapper.
+   v2-spec §12's 10,000-step truncation. Proposed in §5 to arrive with a C++
+   `RunEnv`, since both need a `step()` (S1).
+4. **The Python surface.** `RunEnv`'s bindings, a Gymnasium wrapper and the
+   normalisation constants (O8).
 
 Step 1 comes first because it is the step that plays whole runs, so it is the
 one that will find the engine's run-layer bugs. It also settles things the
@@ -624,3 +626,119 @@ reason:
 - **The shelf showing the last copy instead of the cheapest.** The test's last
   copy was the cheapest. It now has three copies whose cheapest, first and last
   differ.
+
+## 5. Step 3: the reward and the step cap
+
+`run-reward.md` (accepted 2026-08-03) fixes the shape, and v2-spec §12 the
+cap. Settled, and not asked again:
+
+- **The reward is** `terminal(win/loss) + γ·Φ(s′) − Φ(s)`, with
+  `Φ(s) = α·floors_cleared + β·hp/HP_REF` and `HP_REF = 80`, a constant (the
+  2026-08-13 correction).
+- **Φ is 0 at a terminal state**, or the telescoping does not hold.
+- **The shaping γ is the learner's.** It is a constructor parameter.
+- **α, β, γ and the win and loss rewards are constructor parameters.**
+  `α = β = 0` is pure win/loss, with no separate code path.
+- **The raw, unshaped reward is reported beside the shaped one**, and every
+  evaluation uses the raw one (§5 there).
+- **Floors are counted flat.**
+- **The cap is about 10,000 steps.** Reaching it is a truncation, not a
+  termination, and every truncation is logged.
+
+### 5.1 Questions for Rob
+
+**S1. Where step 3 lives.** The reward and the cap both need a `step()`, and
+the env surface was step 4's.
+
+- **(a) Step 3 builds a C++ `RunEnv`.** Recommended. It mirrors `CombatEnv`:
+  `reset(seed)`, `step(action)`, the observation and mask buffers, `reward()`,
+  `raw_reward()`, `terminated()`, `truncated()` and `clone()`. It throws on an
+  illegal action, as `CombatEnv` does. Step 4 is then the bindings, the
+  Gymnasium wrapper and the normalisation constants.
+- **(b) Step 3 is pure functions** (`potential`, `shaped_reward`), and the env
+  and cap wait for step 4.
+
+**S2. When a floor counts as cleared.**
+
+- **(a) When its room is left.** Recommended. On the map after floor f's room,
+  `floors_cleared` is f. Inside floor f's room (a fight, a shop, a reward
+  screen) it is f − 1, and at Neow 0. The shaping then pays for finishing a
+  room, which is what "cleared" says.
+- **(b) When its room is entered** (`floors_cleared = floor`). This pays on
+  walking into a fight before it is fought. Potential-based shaping keeps the
+  optimum either way, but (b) pays for something not yet done.
+
+**S3. Defaults.** run-reward.md §7.2 asks only that the terminal reward
+dominate.
+
+- **(a) γ = 0.999, α = 0.04, β = 0.2**, with ±1 at the end. Recommended.
+  - γ is §5.1's floor for a run-scoped episode.
+  - Φ peaks just before the last room is left, at 14 floors cleared:
+    14 × 0.04 + 0.2 × hp/80 ≈ 0.76 at 80 HP, or 0.84 at 110.
+  - So Φ stays below the win reward, and the winning step's reward
+    (`+1 − Φ`) stays positive.
+  - The per-step drift inside a floor, `(γ − 1)·Φ`, is under 0.001.
+- **(b) α = β = 0**, pure win/loss, with the shaping opt-in.
+
+**S4. A fight inside a run pays nothing of its own.**
+
+- **(a) Recommended.** `RunEnv`'s reward is only the run's terminal and the
+  shaping. `CombatEnv`'s per-fight ±1 and `hp_reward_coeff` stay v1.x-only,
+  as v2-spec §7.1 expected ("almost certainly"). A won fight already raises Φ
+  through the floor term once its room is left, and HP lost in it lowers Φ as
+  it happens. Φ reads the live HP in a fight and the run's HP outside one.
+- **(b) Keep a per-fight bonus.** It would pay many times per run for
+  something that is not the objective.
+
+**S5. The cap.**
+
+- **(a) 10,000 applied actions, a constructor parameter.** Recommended.
+  `truncated()` becomes true there, `terminated()` stays false, and `RunEnv`
+  counts its truncations so step 4's wrapper can warn on each. v2-spec §12
+  calls a truncation a bug report, not a routine outcome.
+- **(b) No cap in C++, only in the wrapper.** Then a C++ caller (MCTS
+  rollouts) could hang.
+
+**Not questions, recorded so they are visible:**
+
+- **Until bosses (#8), "won" is the floor-count stand-in.** Leaving floor 15's
+  room ends the run as a win, so +1 means "reached the top". Bosses change what
+  earns it, not the reward's form.
+- **A Smoke Bomb escape ends the fight, not the run.** It pays nothing.
+- **`reset(seed)` starts at Neow**, as v2-spec §2 says.
+
+### 5.2 As built (step 3, 2026-11-28)
+
+- **The env:** `src/run_env.{h,cc}`: `RunEnv`, with `RunRewardConfig`
+  (α 0.04, β 0.2, γ 0.999, ±1), `floors_cleared`, `potential`, the step cap
+  and a truncation count.
+- **Tests:** 16 in `tests/test_run_env.cc`, including that the shaping
+  telescopes over 20 played runs (the discounted shaped return equals the
+  discounted raw return − Φ(s₀), within 1e-3), and that α = β = 0 is pure
+  win/loss.
+- **Mutation check:** 17 mutations, all caught (scratchpad `sts22/mut9c.py`,
+  session 68fe42ba). Planning it found two gaps, filled before the run:
+  - nothing tested the loss reward, because the played-run tests compare the
+    env's reward with its own raw reward, so a wrong loss value moves both;
+  - nothing tested a run that ends on the cap's own step, which is a
+    termination, not a truncation.
+
+  Those two tests are the only ones that catch M7 and M12.
+
+**Is 10,000 steps enough? (Rob, S5)** Measured over 300 seeds for each of four
+agents (scratchpad `fuzz/length.cc`, session 68fe42ba):
+
+| agent | reached the top | longest run | longest fight | most fights in a finished run |
+|---|---:|---:|---:|---:|
+| aggressive | 111 | 222 | 47 actions | 11 |
+| greedy | 126 | 243 | 50 actions | 13 |
+| uniform | 5 | 118 | 41 actions | 8 |
+| turtle (plays Skills, attacks 10%) | 0 (best: floor 7) | 704 | **635 actions, 185 turns** | — |
+
+No run was truncated. The finishing runs use at most 243 steps, 41× under
+the cap. The turtle shows that a defensive policy can drag one fight past
+600 actions. A run of 13 such fights would come to about 8,300 steps, under
+the cap but only by about 1.2×. **For Rob:** 10,000 holds for everything
+measured, but a trained defensive policy is the case to watch. Truncations are
+counted, so one would show up.
+

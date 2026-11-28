@@ -22,6 +22,7 @@ add_library(minispire
   src/neow.cc
   src/run_loop.cc
   src/run_obs.cc
+  src/run_env.cc
   src/potion.cc
   src/relic.cc
   src/query.cc
@@ -86,6 +87,7 @@ if(MINISPIRE_BUILD_TESTS AND NOT SKBUILD)
     tests/test_run_loop.cc
     tests/test_relic_obs.cc
     tests/test_run_obs.cc
+    tests/test_run_env.cc
     tests/test_path_choice.cc
     tests/test_rest_site.cc
     tests/test_relic_potion.cc

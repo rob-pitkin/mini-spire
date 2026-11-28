@@ -1899,7 +1899,7 @@ target)` and `choice_action(i)` return the action for a specific copy.
 Fully specified in [`run-reward.md`](run-reward.md). Summary:
 
 ```
-Φ(s) = α · floors_cleared(s) + β · (hp / max_hp),   Φ(terminal) = 0
+Φ(s) = α · floors_cleared(s) + β · (hp / HP_REF),   Φ(terminal) = 0   # HP_REF = 80
 reward = terminal(win/loss) + γ·Φ(s′) − Φ(s)
 ```
 
