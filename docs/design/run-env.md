@@ -1,8 +1,8 @@
 # The run environment (#9)
 
 Status: **step 1 agreed and built (Rob, 2026-11-28: R1–R4, §2.6; 34fda09).**
-Step 2 (§4): O1–O3 and O5–O8 ruled 2026-11-28; O4 waits on Rob's answer to
-the counter-proposal in §4.3. Steps 3–4 are outlined in §3.
+Step 2 (§4) ruled 2026-11-28 (O1–O8, O4 as (c)) and built (§4.6). Steps 3–4
+are outlined in §3.
 
 Rob placed this before bosses (#8) on 2026-11-28. v2-spec §5–8 and
 `run-reward.md` design most of it. What does not exist is any code that lets an
@@ -443,7 +443,7 @@ rolls 5, and Prayer Wheel's second makes 1.
     already has under O3, so the agent reads every card offer one way.
   - Out of a fight the damage and cost are the card's printed ones.
 
-**Waiting on Rob: (c) or (a).**
+**Ruled (c)** (Rob, 2026-11-28).
 
 **O5. The shop's sale tag.** One shelf card is on sale. `ShopItem` already
 keeps the tag as state, because a player sees it and it cannot be inferred
@@ -559,3 +559,68 @@ curses counted over the four piles, where every master-deck card is during an
 Act 1 fight. The run observation sets them from the run, which needs one new
 field: a fight has happened in this room. `enter_room` clears it.
 
+### 4.6 As built (step 2, 2026-11-28)
+
+**Two commits.**
+
+1. **The prefix** (`CombatEnv`):
+   - the relic blocks (held, and `relic_icon`'s plane, §4.5) are appended
+     after the potions, so no earlier offset moved: 4,111 → 4,391;
+   - `CombatEnv::write_obs` is now static, for any `CombatState`, and
+     `write_relic_obs` writes the relic blocks alone;
+   - Python gets `RELIC_OBS_INDEX` and `RELIC_OBS_SIZE`.
+2. **The run observation:** `src/run_obs.{h,cc}`, `RunObs::write`, 6,761
+   floats.
+   - Every offset is a constant chained from the one before it, and the total
+     is pinned by a `static_assert`.
+   - `RunState` gains two fields: `path`, the column of each floor walked
+     (block 14 is this path), and `fought_in_this_room` (§4.5), which
+     `begin_combat` and `begin_event_combat` set and `enter_room` clears.
+
+**Choices made while building it:**
+
+- **The choice block's run kinds are `RunScreenKind`, encoded at
+  `kNumChoiceKinds` (14) + the ordinal**, so they never collide with a combat
+  `ChoiceKind`, and the combat enum is untouched.
+- **A grid's source pile is 5, the master deck**, after the combat piles 0–4.
+  A card reward's is 4, generated, as Discovery's is.
+- **A relic's transform is Astrolabe's**, which upgrades, so a Transform grid
+  opened by a relic is `TransformAndUpgrade`. Neow's and the events' are
+  `Transform`.
+- **The HP amounts (6b slots 0 and 1) are written for whichever event set
+  them.** Every assignment in `begin_event` is a number an option states, and
+  that includes Mushrooms' heal, which §5.2.1's list missed.
+- **The shelf is written whenever the run is in a shop**, including while
+  Orrery's or Cauldron's screen covers it. The choice block or the
+  potion-rewards block shows the covering screen. The shelf is unchanged
+  underneath, and a player has just seen it.
+- **The normalisation constants (O8) land with step 4**, where the offsets
+  reach Python. This step publishes the offsets in C++.
+
+**Tests:** 12 in `tests/test_relic_obs.cc` (§4.5) and 26 in
+`tests/test_run_obs.cc`.
+
+- **Layout:** the prefix is `CombatEnv`'s, and the total is 6,761.
+- **Prefix:** in a fight it equals `CombatEnv::write_obs` of the run's fight.
+  Out of one it holds HP, Max HP, gold, the belt and the relics, with zeros
+  elsewhere.
+- **Card screens:** a reward, a forced grid over a reward, a cancellable
+  grid, a multi-pick grid's staged card, and Astrolabe's kind.
+- **Each run-only block**, on a built state.
+- **Parity:** a `?` entered still reads `Unknown` (§5.10 rule 1), and a
+  reordered draw pile gives the same observation (rule 2).
+- **Fuzz:** 40 seeded runs. Every observation is finite, a fight's prefix
+  equals the combat observation, and a replay gives the same final
+  observation.
+
+**Mutation check:** 12 of 12 for the prefix (scratchpad `sts22/mut9a.py`)
+and 29 of 29 for the run observation (`sts22/mut9b.py`, session 68fe42ba).
+The first run of the second missed two, each a test that held for the wrong
+reason:
+
+- **The entered `?` showing its resolved type.** The test's `?` became an
+  event, which the engine records as `Unknown`, so the mutation wrote the same
+  value. Tiny Chest now forces a chest.
+- **The shelf showing the last copy instead of the cheapest.** The test's last
+  copy was the cheapest. It now has three copies whose cheapest, first and last
+  differ.

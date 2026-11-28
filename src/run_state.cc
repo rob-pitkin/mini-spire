@@ -2190,6 +2190,7 @@ void RunState::fire_room_entry_relics(RoomType room, bool unknown_node) {
 
 void RunState::enter_room(RoomType room, bool unknown_node) {
   current_room = room;
+  fought_in_this_room = false;
   last_room_was_shop = room == RoomType::Shop;
   // A new room has no event until begin_event gives it one; the last room's
   // stops being the room's event here, as StS's does (Rob B1).
@@ -2273,6 +2274,7 @@ bool RunState::choose_path(int chosen_column) {
 
   ++floor;
   column = chosen_column;
+  path.push_back(chosen_column);
 
   RoomType room = map[floor - 1][column].room;
   // The map records a `?`; what it becomes is decided now, on entry, and is
@@ -2320,6 +2322,7 @@ void RunState::begin_combat(EncounterPool pool) {
   combat = start_combat(std::move(setup));
 
   in_combat = true;
+  fought_in_this_room = true;
   phase = Phase::Combat;
 
   // An elite pays a better reward (§4.2). Boss fights are not an EncounterPool
@@ -2336,6 +2339,7 @@ void RunState::begin_event_combat(EventEncounter encounter,
   combat = start_combat(std::move(setup));
 
   in_combat = true;
+  fought_in_this_room = true;
   phase = Phase::Combat;
   combat_source = RewardSource::Event;
 }

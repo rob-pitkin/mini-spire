@@ -392,6 +392,10 @@ struct RunState {
   // Where on the current row the player is standing. Meaningless at floor 0.
   int column = 0;
 
+  // The column stood on at each floor walked: path[f - 1] is floor f's. The
+  // map's visited block (v2-spec §5.3 block 14) is this path.
+  std::vector<int> path;
+
   // Terminates after clearing this many floors. Stands in for the Act 1 boss,
   // which is Phase 7 — a real run ends when the boss dies, not on a count.
   int final_floor = kMapHeight;
@@ -504,6 +508,12 @@ struct RunState {
   // Owned, not inherited (§3). Populated by begin_combat.
   CombatState combat;
   bool in_combat = false;
+
+  // A fight has happened in the room the player is in, as a relic icon shows
+  // it: Anchor, Fossilized Helix and Centennial Puzzle stay grey from their
+  // fight until the next room (justEnteredRoom). begin_combat and
+  // begin_event_combat set it; enter_room clears it.
+  bool fought_in_this_room = false;
 
   Phase phase = Phase::Neow;
 

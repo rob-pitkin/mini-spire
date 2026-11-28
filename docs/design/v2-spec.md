@@ -71,7 +71,7 @@ it exists. Sections not listed here have no code behind them yet.
 | 4.4 | Neow | ✅ `src/neow.{h,cc}`, `RunState::choose_neow_blessing` (task #64, `neow.md`) |
 | 4 | the treasure room's closed chest (Cursed Key) | ✅ `RunState::open_treasure_chest` / `leave_chest_closed` (task #55, `treasure-room.md`) |
 | 8 | rest sites (rest / smith) | ✅ `run_state.cc` |
-| 5 | the v2 observation | ❌ — `CombatEnv` emits its combat observation, 4,111 floats (`CombatEnv.OBS_SIZE`), not this layout. §5.2's table was sized on v1.0.0's 1,772-float prefix and needs a recount against it (task #9) |
+| 5 | the v2 observation | ✅ `RunObs` (`src/run_obs.{h,cc}`): 6,761 floats, `CombatEnv`'s 4,391 as its prefix (relics added) and 2,370 run-only (task #9 step 2, `run-env.md` §4). Not yet bound to Python (step 4) |
 | 6 | entity-indexed actions | ✅ the layout and the combat block (`kActionBlocks`, `encode_action`; the option-slot channel went in `a9198af`). The run layer's mask and dispatch: `src/run_loop.{h,cc}` (task #9, `run-env.md` step 1) |
 | 7 | run reward | ❌ |
 
@@ -87,7 +87,7 @@ no Gymnasium surface, so it is exercised only by `ctest`.
 | `POTIONS` | 33 |
 | `EVENTS` | 25 |
 | `EVENT_OPTIONS` | 56 (§6.3) |
-| **observation** | **4,141 floats** as designed in §5.2 (2.34× v1.0.0), pending the recount in the row above |
+| **observation** | **6,761 floats** (3.82× v1.0.0's 1,772), of which `CombatEnv`'s is the first 4,391 (`run-env.md` §4.2) |
 | **action space** | **8,661** (78% of it the combat card × cost × target block, §6.5; 2,135 before the cost dimension) |
 
 Every one of these is **Act 1-reachable content only** — no reserved indices for
@@ -1275,6 +1275,21 @@ run-content generation rather than only for counting.
 
 ### 5.2 Layout
 
+> **As built: `run-env.md` §4.2 (Rob, 2026-11-28, O1–O8).** The run
+> observation is 6,761 floats: `CombatEnv`'s 4,391 (its 4,111 plus the relic
+> blocks 8 and 9) as the prefix, then 2,370 run-only. `run-env.md` §4.1
+> recounts each row of the table below against the code, and the table is kept
+> for its rationale. What changed:
+>
+> - gold, the belt and the relics are in the prefix;
+> - block 6 is 3 floats and 6b is 10;
+> - block 18 is gone, because the combat choice block holds the run's card
+>   screens (O3);
+> - block 19 is the shop shelf only;
+> - queued rewards (64), event options on screen (56) and potion rewards
+>   waiting (33) are new;
+> - block 16, the boss, comes with #8.
+
 | # | block | size | contents |
 |---|---|---:|---|
 | 1 | player | 34 | unchanged from v1.0.0 |
@@ -1317,6 +1332,8 @@ and the map.
 >   Rejected: one 4,115 layout with run blocks zeroed in `CombatEnv` (~1,800 dead
 >   floats), and a v2 obs for the run env only (contradicts §3.0.1).
 > - **In-combat choices: leaning towards stretching blocks 18 and 19. Not final.**
+>   *(Superseded: the combat choice block was built instead (Stage 4c), and
+>   from 2026-11-28 it also holds the run's card screens, `run-env.md` O3.)*
 >   v1's choice channel (header + 270 × 3) is retired with `payload_id` (§6.2).
 >   The pending-purpose block (18) would also cover combat choice kinds, and the
 >   offer block (19) would mark selectable cards at `cost + 1`. Open: block 19
@@ -1522,6 +1539,10 @@ pair is found whose order changes an outcome.
 ### 5.9 Offer prices — and the aliasing trap
 
 One float per entity: **`cost + 1` if currently offered, `0` if not.**
+
+*(As built, `run-env.md` §4: this block is the shop's shelf, with the cheapest
+unsold copy of each card. A card reward is in the choice block (O3), and
+potion rewards have a block of their own.)*
 
 The `+1` matters. Card rewards, Neow blessings and event rewards are
 **free**, so a plain cost would encode 0 — identical to "not offered" — and a
@@ -2320,6 +2341,7 @@ implement the spec.
 | 30 | `treasure` is a pass-through because "the player has no choice" (§4) | **the player can always leave a chest closed**; it pays only with Cursed Key held, so the room waits for that decision then (§4, `treasure-room.md`, task #55) | Decompiled `TreasureRoom`: the room is `COMPLETE` from construction, so the proceed button never waited on the chest. The ruling's conclusion held for every case but Cursed Key, whose gap was recorded (`curse-effects.md` D3) while Cursed Key was unobtainable. |
 | 31 | A chest pays its size's fixed gold: 25, 50 or 75 (§4.0.1) | **`Math.round(random(0.9, 1.1) × GOLD_AMT)`**: 23–27, 45–55, 68–82 (§4.0.1, task #70) | Decompiled `AbstractChest.open`; wiki.gg's Chest page agrees. Row 23's wiki check confirmed the gold chances and the shared roll, not the amounts. Found sourcing #55. |
 | 32 | Card selection serves ~6 purposes chosen by a purpose action (§6.1) | **one purpose action**, the shop's card removal; Smith and Toke are rest options that open cancellable grids (§6.1, `run-env.md` R2–R3) | Found mapping each run decision to an action (task #9). The game's own UI separates buying (a click on the card) from removal (a grid), and the campfire and events already have menus. Shrinking the block renumbered the last four blocks, free while nothing has trained on the layout. |
+| 33 | The run observation is 4,141 floats, sized on v1.0.0's 1,772-float combat prefix (§5.2) | **6,761**: `CombatEnv`'s 4,391 (relics added) as the prefix, then 2,370 run-only (`run-env.md` §4.2) | The combat observation had grown to 4,111 (cost planes, potions, the choice block, the 270-card vocabulary) while §5.2's table stood still. Found recounting it from the compiled constants (task #9 step 2). |
 
 ### Standing traps
 
