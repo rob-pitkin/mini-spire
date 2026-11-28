@@ -608,7 +608,8 @@ the chest gets no curse.
   then obtains the chest's relic. Every chest is opened; the treasure room is a
   pass-through with no decision (`v2-spec.md` §4, §6.4).
 - `random_relic(tier, rng, exclude)` draws without replacement from a tier,
-  skipping held and excluded relics.
+  skipping held and excluded relics. (Replaced by `draw_relic` and the run's
+  consumed pools, `relic-effects.md` §6.32.)
 - `gain_max_hp` raises Max HP and heals by the same amount.
 - `CURSE_POOL` holds exactly `getCurse`'s ten curses.
 - Calling Bell and Cursed Key are boss relics. No boss relic can be obtained in
@@ -633,7 +634,9 @@ the chest gets no curse.
    a Common, an Uncommon and a Rare relic in that order, each from
    `random_relic` with the four non-screenless relics excluded, drawn from
    `make_stream(run_seed, RelicEffect, CallingBell)` as Astrolabe and Pandora's
-   Box do (D4).
+   Box do (D4). Since `relic-effects.md` §6.32: `draw_screenless_relic` from
+   each pool's front, which reads no stream, and all three are drawn before
+   any is obtained, as StS puts all three on the screen first.
 
 ### 6.4 Questions for Rob
 

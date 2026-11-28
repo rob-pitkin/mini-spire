@@ -563,7 +563,9 @@ stalled. With step 5 built, every event plays.
   `event_options`, `choose_event_option`, `finish_event`, `take_event_damage`,
   `is_cursed`, `obtain_curse_then_relic` (with `add_card` split into
   `omamori_negates` and `add_card_past_omamori`), `lose_gold`,
-  `random_screenless_relic` (Calling Bell now uses it), and
+  `random_screenless_relic` (Calling Bell now uses it; since
+  `relic-effects.md` §6.32 it is `draw_screenless_relic`, which consumes the
+  relics it passes over), and
   `upgrade_random_cards` over a caller's stream.
 - `resolve_unknown_room` draws from `event_rng`; `enter_room` and
   `fire_room_entry_relics` take `unknown_node`, which Ssserpent Head reads.

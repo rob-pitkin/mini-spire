@@ -467,7 +467,8 @@ wiki.gg Smoke Bomb and Potions, checked 2026-10-17.
   - **Elite relics: drawn, not obtained.** Today the draw changes nothing,
     because relic pools are not consumed. Once they are (#22), StS's draw
     removes the relic from the pool even when smoked, and drawing it here keeps
-    that right without revisiting this code.
+    that right without revisiting this code. (Done in `relic-effects.md`
+    §6.32; `AnElitesRelicLeavesThePoolEvenWhenSmoked` pins it.)
   - **Gold: not rolled.** Every run-layer draw site builds its generator fresh
     from (seed, stream, floor), so a skipped draw cannot shift any other, and
     the gold roll leaves no counter behind. `award_combat_gold` is the only

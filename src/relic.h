@@ -40,8 +40,10 @@ namespace minispire {
 // this enum becomes 141. The ordering is load-bearing for the vocabulary.
 //
 // ⚠️ Not in Act 1, deliberately absent (no dead indices, §5.1 rule 5): all
-// other-class relics, blights, Circlet / Red Circlet (awarded only when every
-// relic is already collected), and the special relics granted by Act 2–3 events
+// other-class relics, blights, Circlet / Red Circlet (StS draws them once
+// the rare or the boss pool is empty: all 28 rare or all 21 boss relics popped,
+// which Act 1 does not reach; relic-effects.md §6.32 P3, Rob), and the special
+// relics granted by Act 2–3 events
 // — Bloody Idol, Mutagenic Strength, Necronomicon, Nilry's Codex, Enchiridion,
 // Red Mask, N'loth's Gift, Mark of the Bloom.
 enum class RelicId {

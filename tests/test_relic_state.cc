@@ -77,18 +77,17 @@ TEST(RelicState, RelicsStartWithAZeroCounter) {
   EXPECT_EQ(nunchaku->counter, 0);
 }
 
-// A random draw never offers something already held, so a run cannot be shown
-// a relic it cannot take.
-TEST(RelicState, RandomDrawsExcludeHeldRelics) {
+// obtain_relic takes the relic out of its pool (Rob, §6.32 P2), so a relic
+// given by hand cannot be drawn again. Every common but one is obtained, and
+// the one left is the only relic the common pool can give.
+TEST(RelicState, ObtainingARelicTakesItOutOfItsPool) {
   RunState run = RunState::start(1);
-  std::mt19937 rng(4);
-  // Hold every common but one.
   const std::vector<RelicId>& common = relic_pool(RelicTier::Common);
   for (size_t i = 1; i < common.size(); ++i) run.obtain_relic(common[i]);
 
-  for (int i = 0; i < 20; ++i) {
-    EXPECT_EQ(run.random_relic(RelicTier::Common, rng), common[0]);
-  }
+  EXPECT_EQ(run.relic_pools[static_cast<int>(RelicTier::Common)],
+            std::vector<RelicId>{common[0]});
+  EXPECT_EQ(run.draw_relic(RelicTier::Common), common[0]);
 }
 
 // ------------------------------------------------------------------ potions
@@ -1579,20 +1578,21 @@ TEST(Bottles, EachBottleSpawnsOnceItsCardTypeIsInTheDeck) {
   EXPECT_TRUE(run.relic_can_spawn(RelicId::BottledTornado));
 }
 
-// random_relic honours the gate. Every other Uncommon is excluded, so the only
-// candidates left are the Bottles, which a starter deck cannot spawn — the
-// draw must come back empty whatever the RNG does.
-TEST(Bottles, RandomRelicSkipsABottleThatCannotSpawn) {
-  const RunState run = RunState::start(1);
-  std::vector<RelicId> exclude;
-  for (RelicId id : relic_pool(RelicTier::Uncommon)) {
-    if (id != RelicId::BottledFlame && id != RelicId::BottledLightning &&
-        id != RelicId::BottledTornado) {
-      exclude.push_back(id);
-    }
-  }
-  std::mt19937 rng(1);
-  EXPECT_FALSE(run.random_relic(RelicTier::Uncommon, rng, exclude).has_value());
+// A Bottle drawn when it cannot spawn is consumed, not kept for later
+// (§6.32): StS pops it before testing canSpawn. A starter deck can spawn none
+// of the three, so the uncommon pool empties and the draw falls through to
+// the rare pool's front.
+TEST(Bottles, ABottleThatCannotSpawnIsConsumed) {
+  RunState run = RunState::start(1);
+  run.relic_pools[static_cast<int>(RelicTier::Uncommon)] = {
+      RelicId::BottledFlame, RelicId::BottledLightning,
+      RelicId::BottledTornado};
+  run.relic_pools[static_cast<int>(RelicTier::Rare)] = {RelicId::Girya,
+                                                       RelicId::Shovel};
+
+  EXPECT_EQ(run.draw_relic(RelicTier::Uncommon), RelicId::Girya);
+  EXPECT_TRUE(run.relic_pools[static_cast<int>(RelicTier::Uncommon)].empty())
+      << "a Bottle that could not spawn went back into the pool";
 }
 
 // Pickup opens the choice over EVERY card of the type, starters included.
@@ -1719,10 +1719,12 @@ TEST(Chest, MatryoshkaAddsASecondRelicToTheNextChest) {
   EXPECT_EQ(find_relic(run, RelicId::Matryoshka)->counter, 1);
 }
 
-// The CHEST's own roll is identical whether or not a charge is spent, because
-// Matryoshka draws after it. The baseline holds a SPENT Matryoshka rather than
-// none: held relics are excluded from every draw, so dropping Matryoshka from
-// the run would change the chest's candidate list and prove nothing.
+// The CHEST's own rolls are identical whether or not a charge is spent,
+// because Matryoshka rolls after them: the same gold and the same tier. Its
+// relic is POPPED first, though (§6.32), so when the two share a tier
+// Matryoshka takes the relic the chest would have had, and the chest the next.
+// The baseline holds a SPENT Matryoshka rather than none, so both runs have
+// the same pools.
 TEST(Chest, MatryoshkaDoesNotChangeWhatTheChestItselfRolls) {
   for (uint64_t seed = 0; seed < 20; ++seed) {
     RunState charged = RunState::start(seed);
@@ -1735,8 +1737,18 @@ TEST(Chest, MatryoshkaDoesNotChangeWhatTheChestItselfRolls) {
     spent.open_chest();
 
     ASSERT_EQ(spent.relics.size() + 1, charged.relics.size());
-    EXPECT_EQ(charged.relics.back().id, spent.relics.back().id)
-        << "seed " << seed << ": the chest's own relic moved";
+    const RelicId chest_alone = spent.relics.back().id;
+    const RelicId matryoshkas = charged.relics[charged.relics.size() - 2].id;
+    const RelicId chest = charged.relics.back().id;
+    EXPECT_EQ(relic_tier(chest), relic_tier(chest_alone))
+        << "seed " << seed << ": the chest's tier moved";
+    if (relic_tier(matryoshkas) == relic_tier(chest)) {
+      EXPECT_EQ(matryoshkas, chest_alone)
+          << "seed " << seed << ": Matryoshka did not pop first";
+    } else {
+      EXPECT_EQ(chest, chest_alone)
+          << "seed " << seed << ": the chest's own relic moved";
+    }
     EXPECT_EQ(charged.gold, spent.gold) << "seed " << seed;
   }
 }
@@ -2560,13 +2572,19 @@ TEST(DeckChange, PandorasBoxReplacesEveryStrikeAndDefend) {
 // possible answer.
 
 // Hold every relic of `tier` except `keep`, WITHOUT their pickup effects, so a
-// draw from the tier can only be one of `keep`.
+// draw from the tier can only be one of `keep`. As in a run that drew them,
+// they are gone from the pool too, which leaves `keep` in it, in pool order.
 void hold_all_of_tier_except(RunState& run, RelicTier tier,
                              std::vector<RelicId> keep) {
+  std::vector<RelicId> left;
   for (RelicId id : relic_pool(tier)) {
-    if (std::find(keep.begin(), keep.end(), id) != keep.end()) continue;
+    if (std::find(keep.begin(), keep.end(), id) != keep.end()) {
+      if (!run.has_relic(id)) left.push_back(id);
+      continue;
+    }
     if (!run.has_relic(id)) run.relics.push_back(HeldRelic{id, 0});
   }
+  run.relic_pools[static_cast<int>(tier)] = left;
 }
 
 int counter_of(RunState& run, RelicId id) { return run.held_relic(id)->counter; }
@@ -2715,6 +2733,300 @@ TEST(CurseAcquisition, TheBellsOwnOmamoriAndDarkstoneComeTooLateForItsCurse) {
   EXPECT_EQ(count_id(run, CardId::CurseOfTheBell), 1);
   EXPECT_EQ(counter_of(run, RelicId::Omamori), kOmamoriCharges);
   EXPECT_EQ(run.max_hp, max_hp);
+}
+
+// ================================================= relic pools (§6.32, #22)
+//
+// No test here depends on which relic a draw produced: each sets the pools it
+// needs, or asserts what holds for every shuffle.
+
+namespace {
+
+std::vector<RelicId>& pool_of(RunState& run, RelicTier tier) {
+  return run.relic_pools[static_cast<int>(tier)];
+}
+
+size_t relics_left(const RunState& run) {
+  size_t n = 0;
+  for (const std::vector<RelicId>& pool : run.relic_pools) n += pool.size();
+  return n;
+}
+
+bool in_a_pool(const RunState& run, RelicId id) {
+  for (const std::vector<RelicId>& pool : run.relic_pools) {
+    if (std::find(pool.begin(), pool.end(), id) != pool.end()) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+TEST(RelicPools, StartFillsEachPoolWithItsTiersRelics) {
+  for (uint64_t seed = 0; seed < 20; ++seed) {
+    RunState run = RunState::start(seed);
+    for (RelicTier tier : {RelicTier::Common, RelicTier::Uncommon,
+                           RelicTier::Rare, RelicTier::Shop, RelicTier::Boss}) {
+      std::vector<RelicId> pool = pool_of(run, tier);
+      std::vector<RelicId> expected = relic_pool(tier);
+      std::sort(pool.begin(), pool.end());
+      std::sort(expected.begin(), expected.end());
+      EXPECT_EQ(pool, expected) << "seed " << seed;
+    }
+    EXPECT_TRUE(pool_of(run, RelicTier::Starter).empty());
+    EXPECT_TRUE(pool_of(run, RelicTier::Special).empty());
+  }
+}
+
+// One generator per pool, from the RelicPool stream at the tier's index (Rob,
+// §6.32 P4). Both sides shuffle with this platform's std::shuffle, so this
+// pins the seeding and holds on any standard library.
+TEST(RelicPools, EachPoolIsShuffledOnItsOwnGenerator) {
+  const uint64_t seed = 5;
+  const RunState run = RunState::start(seed);
+  for (RelicTier tier : {RelicTier::Common, RelicTier::Uncommon,
+                         RelicTier::Rare, RelicTier::Shop, RelicTier::Boss}) {
+    std::vector<RelicId> expected = relic_pool(tier);
+    std::mt19937 rng = make_stream(seed, RngStream::RelicPool,
+                                   static_cast<uint32_t>(tier));
+    std::shuffle(expected.begin(), expected.end(), rng);
+    EXPECT_EQ(run.relic_pools[static_cast<int>(tier)], expected)
+        << "tier " << static_cast<int>(tier);
+  }
+}
+
+TEST(RelicPools, AFrontDrawPopsTheFirstRelic) {
+  RunState run = RunState::start(1);
+  pool_of(run, RelicTier::Common) = {RelicId::Anchor, RelicId::Vajra,
+                                     RelicId::BagOfMarbles};
+  EXPECT_EQ(run.draw_relic(RelicTier::Common), RelicId::Anchor);
+  EXPECT_EQ(pool_of(run, RelicTier::Common),
+            (std::vector<RelicId>{RelicId::Vajra, RelicId::BagOfMarbles}));
+}
+
+TEST(RelicPools, ABackDrawPopsTheLastRelic) {
+  RunState run = RunState::start(1);
+  pool_of(run, RelicTier::Common) = {RelicId::Anchor, RelicId::Vajra,
+                                     RelicId::BagOfMarbles};
+  EXPECT_EQ(run.draw_relic(RelicTier::Common, PoolEnd::Back),
+            RelicId::BagOfMarbles);
+  EXPECT_EQ(pool_of(run, RelicTier::Common),
+            (std::vector<RelicId>{RelicId::Anchor, RelicId::Vajra}));
+}
+
+// returnEndRandomRelicKey's BOSS case is `remove(0)`.
+TEST(RelicPools, TheBossPoolPopsItsFrontFromEitherEnd) {
+  RunState run = RunState::start(1);
+  pool_of(run, RelicTier::Boss) = {RelicId::RunicDome, RelicId::RunicPyramid};
+  EXPECT_EQ(run.draw_relic(RelicTier::Boss, PoolEnd::Back), RelicId::RunicDome);
+}
+
+// Both variants fall through by calling returnRandomRelicKey, so a back draw
+// takes the next pool's FRONT.
+TEST(RelicPools, AnEmptyPoolFallsThroughToTheNextPoolsFront) {
+  for (PoolEnd end : {PoolEnd::Front, PoolEnd::Back}) {
+    RunState run = RunState::start(1);
+    pool_of(run, RelicTier::Common).clear();
+    pool_of(run, RelicTier::Shop).clear();
+    pool_of(run, RelicTier::Uncommon) = {RelicId::Kunai, RelicId::Shuriken,
+                                         RelicId::Sundial};
+    EXPECT_EQ(run.draw_relic(RelicTier::Common, end), RelicId::Kunai);
+    EXPECT_EQ(run.draw_relic(RelicTier::Shop, end), RelicId::Shuriken);
+
+    pool_of(run, RelicTier::Uncommon).clear();
+    pool_of(run, RelicTier::Rare) = {RelicId::Calipers, RelicId::Ginger};
+    EXPECT_EQ(run.draw_relic(RelicTier::Uncommon, end), RelicId::Calipers);
+    EXPECT_EQ(run.draw_relic(RelicTier::Common, end), RelicId::Ginger);
+  }
+}
+
+// Where StS gives Circlet or Red Circlet, the draw gives nothing (Rob, §6.32
+// P3).
+TEST(RelicPools, AnEmptyRareOrBossPoolGivesNothing) {
+  RunState run = RunState::start(1);
+  pool_of(run, RelicTier::Rare).clear();
+  pool_of(run, RelicTier::Boss).clear();
+  EXPECT_FALSE(run.draw_relic(RelicTier::Rare).has_value());
+  EXPECT_FALSE(run.draw_relic(RelicTier::Boss, PoolEnd::Back).has_value());
+
+  pool_of(run, RelicTier::Common).clear();
+  pool_of(run, RelicTier::Uncommon).clear();
+  EXPECT_FALSE(run.draw_relic(RelicTier::Common).has_value());
+}
+
+// A front draw that cannot spawn retries with returnEndRandomRelicKey: from the
+// back. A starter deck cannot spawn Bottled Flame.
+TEST(RelicPools, ARelicThatCannotSpawnIsConsumedAndTheDrawRetriesFromTheBack) {
+  RunState run = RunState::start(1);
+  pool_of(run, RelicTier::Uncommon) = {RelicId::BottledFlame, RelicId::Kunai,
+                                       RelicId::Shuriken};
+  EXPECT_EQ(run.draw_relic(RelicTier::Uncommon), RelicId::Shuriken);
+  EXPECT_EQ(pool_of(run, RelicTier::Uncommon),
+            std::vector<RelicId>{RelicId::Kunai});
+}
+
+TEST(RelicPools, TheCourierDrawnForAShopShelfIsConsumed) {
+  RunState run = RunState::start(1);
+  run.phase = Phase::Shop;
+  pool_of(run, RelicTier::Uncommon) = {RelicId::Kunai, RelicId::TheCourier};
+  EXPECT_EQ(run.draw_relic(RelicTier::Uncommon, PoolEnd::Back), RelicId::Kunai);
+  EXPECT_TRUE(pool_of(run, RelicTier::Uncommon).empty());
+}
+
+// Bottled Flame CAN spawn here (Anger is a non-basic Attack), so it is the
+// screenless loop, not the spawn gate, that passes over it.
+TEST(RelicPools, TheScreenlessDrawConsumesWhatItPassesOver) {
+  RunState run = RunState::start(1);
+  run.add_card(Card{CardId::Anger});
+  pool_of(run, RelicTier::Common) = {RelicId::Whetstone, RelicId::Anchor,
+                                     RelicId::Vajra};
+  pool_of(run, RelicTier::Uncommon) = {RelicId::BottledFlame, RelicId::Kunai};
+  EXPECT_EQ(run.draw_screenless_relic(RelicTier::Common), RelicId::Anchor);
+  EXPECT_EQ(pool_of(run, RelicTier::Common),
+            std::vector<RelicId>{RelicId::Vajra});
+  EXPECT_EQ(run.draw_screenless_relic(RelicTier::Uncommon), RelicId::Kunai);
+  EXPECT_TRUE(pool_of(run, RelicTier::Uncommon).empty());
+}
+
+TEST(RelicPools, TheNonCampfireDrawConsumesWhatItPassesOver) {
+  RunState run = RunState::start(1);
+  pool_of(run, RelicTier::Rare) = {RelicId::Girya, RelicId::PeacePipe,
+                                   RelicId::Calipers, RelicId::Shovel};
+  EXPECT_EQ(run.draw_noncampfire_relic(RelicTier::Rare), RelicId::Calipers);
+  EXPECT_EQ(pool_of(run, RelicTier::Rare),
+            std::vector<RelicId>{RelicId::Shovel});
+}
+
+// The shop's third shelf is returnRandomRelicEnd(SHOP): the back of the shop
+// pool, which holds no relic with a spawn gate. No shelf relic is left in any
+// pool, so leaving one unbought loses it for the run.
+TEST(RelicPools, TheShopShelvesComeFromThePoolsBacks) {
+  for (uint64_t seed = 0; seed < 20; ++seed) {
+    RunState run = RunState::start(seed);
+    run.floor = 5;
+    run.phase = Phase::Shop;
+    const RelicId shop_back = pool_of(run, RelicTier::Shop).back();
+    run.generate_shop();
+    ASSERT_EQ(run.shop_relics.size(), 3u) << "seed " << seed;
+    EXPECT_EQ(run.shop_relics[2].id, shop_back) << "seed " << seed;
+    for (const ShopRelic& offer : run.shop_relics) {
+      EXPECT_FALSE(in_a_pool(run, offer.id)) << "seed " << seed;
+    }
+    run.leave_shop();
+    for (const ShopRelic& offer : run.shop_relics) {
+      EXPECT_FALSE(in_a_pool(run, offer.id)) << "seed " << seed;
+    }
+  }
+}
+
+// StoreRelic prices by relic.getPrice(), the relic's own tier. With the shop
+// pool empty the third shelf falls through to an uncommon, at 250 x [0.95,
+// 1.05], truncated: 237 to 262, where a shop-tier price is 142 to 157.
+TEST(RelicPools, AShelfRelicThatFellThroughIsPricedByItsOwnTier) {
+  for (uint64_t seed = 0; seed < 20; ++seed) {
+    RunState run = RunState::start(seed);
+    run.floor = 5;
+    run.phase = Phase::Shop;
+    pool_of(run, RelicTier::Shop).clear();
+    run.generate_shop();
+    ASSERT_EQ(run.shop_relics.size(), 3u) << "seed " << seed;
+    const ShopRelic& third = run.shop_relics[2];
+    EXPECT_EQ(relic_tier(third.id), RelicTier::Uncommon) << "seed " << seed;
+    EXPECT_GE(third.price, 237) << "seed " << seed;
+    EXPECT_LE(third.price, 262) << "seed " << seed;
+  }
+}
+
+// The first two shelves roll their tier with shop_relic_tier, then the price
+// jitter, so replaying those rolls on a copy of the generator gives each
+// shelf's tier. The pools are full, so nothing falls through, and a relic that
+// cannot spawn is replaced from its own tier: the tier is the roll's, on every
+// seed. (The elite's odds differ from the shop's only at rolls 48, 49 and 82,
+// which 200 shelves reach on this platform; the mutation check confirms it.)
+TEST(RelicPools, TheShopShelvesRollTheShopsOwnTierOdds) {
+  for (uint32_t seed = 0; seed < 100; ++seed) {
+    RunState run = RunState::start(seed);
+    run.floor = 5;
+    run.phase = Phase::Shop;
+    std::mt19937 rng(seed);
+    std::mt19937 replay = rng;
+    run.stock_shop_relics(rng);
+    ASSERT_EQ(run.shop_relics.size(), 3u) << "seed " << seed;
+    for (int i = 0; i < 2; ++i) {
+      EXPECT_EQ(relic_tier(run.shop_relics[i].id), shop_relic_tier(replay))
+          << "seed " << seed << ", shelf " << i;
+      std::uniform_real_distribution<float>(0.95f, 1.05f)(replay);
+    }
+  }
+}
+
+// ShopScreen.rollRelicTier: under 48 common, under 82 uncommon, else rare.
+TEST(RelicPools, TheShopRollsRelicTiersAt48_34_18) {
+  int counts[kNumRelicTiers] = {};
+  for (int roll = 0; roll < 100; ++roll) {
+    ++counts[static_cast<int>(shop_relic_tier_for_roll(roll))];
+  }
+  EXPECT_EQ(counts[static_cast<int>(RelicTier::Common)], 48);
+  EXPECT_EQ(counts[static_cast<int>(RelicTier::Uncommon)], 34);
+  EXPECT_EQ(counts[static_cast<int>(RelicTier::Rare)], 18);
+  EXPECT_EQ(shop_relic_tier_for_roll(47), RelicTier::Common);
+  EXPECT_EQ(shop_relic_tier_for_roll(48), RelicTier::Uncommon);
+  EXPECT_EQ(shop_relic_tier_for_roll(81), RelicTier::Uncommon);
+  EXPECT_EQ(shop_relic_tier_for_roll(82), RelicTier::Rare);
+}
+
+// Whatever tier the elite rolls, one of the three relics leaves its pool, and
+// a smoked elite's is gone too though it is never obtained (potion-effects.md
+// §1.4 V2).
+TEST(RelicPools, AnElitesRelicLeavesThePoolEvenWhenSmoked) {
+  for (bool smoked : {false, true}) {
+    RunState run = RunState::start(1);
+    pool_of(run, RelicTier::Common) = {RelicId::Anchor};
+    pool_of(run, RelicTier::Uncommon) = {RelicId::Kunai};
+    pool_of(run, RelicTier::Rare) = {RelicId::Calipers};
+    const size_t held = run.relics.size();
+    const size_t left = relics_left(run);
+    run.begin_combat(EncounterPool::Elite);
+    if (smoked) run.combat.outcome = Outcome::Escaped;
+    run.end_combat();
+
+    EXPECT_EQ(relics_left(run), left - 1) << (smoked ? "smoked" : "won");
+    EXPECT_EQ(run.relics.size(), held + (smoked ? 0 : 1));
+  }
+}
+
+// AbstractChest.open fires onChestOpen before it adds the chest's relic. With
+// the common and uncommon pools empty, both draws fall through to the rare
+// pool's front, whatever either rolls: Matryoshka's must take the first.
+TEST(RelicPools, MatryoshkaPopsBeforeTheChest) {
+  RunState run = RunState::start(1);
+  run.obtain_relic(RelicId::Matryoshka);
+  run.floor = 9;
+  pool_of(run, RelicTier::Common).clear();
+  pool_of(run, RelicTier::Uncommon).clear();
+  pool_of(run, RelicTier::Rare) = {RelicId::Calipers, RelicId::Ginger};
+
+  run.open_chest();
+
+  ASSERT_GE(run.relics.size(), 2u);
+  EXPECT_EQ(run.relics[run.relics.size() - 2].id, RelicId::Calipers);
+  EXPECT_EQ(run.relics.back().id, RelicId::Ginger);
+}
+
+TEST(RelicPools, CallingBellDrawsEachPoolsFrontPastTheScreenRelics) {
+  RunState run = RunState::start(1);
+  pool_of(run, RelicTier::Common) = {RelicId::Whetstone, RelicId::Anchor};
+  pool_of(run, RelicTier::Uncommon) = {RelicId::Kunai};
+  pool_of(run, RelicTier::Rare) = {RelicId::Calipers};
+
+  run.obtain_relic(RelicId::CallingBell);
+
+  ASSERT_GE(run.relics.size(), 3u);
+  const size_t n = run.relics.size();
+  EXPECT_EQ(run.relics[n - 3].id, RelicId::Anchor);
+  EXPECT_EQ(run.relics[n - 2].id, RelicId::Kunai);
+  EXPECT_EQ(run.relics[n - 1].id, RelicId::Calipers);
+  EXPECT_FALSE(run.has_relic(RelicId::Whetstone));
+  EXPECT_FALSE(in_a_pool(run, RelicId::Whetstone));
 }
 
 }  // namespace

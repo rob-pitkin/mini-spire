@@ -80,6 +80,19 @@ RunState RunState::start(uint64_t run_seed) {
   // precisely because relicCanSpawn(BLACK_BLOOD) tests has(BURNING_BLOOD) and
   // that is true (relic.h). A run that did not hold it would make the exclusion
   // unjustified and quietly cost ~6 HP a fight once effects land.
+  //
+  // The relic pools come first, so obtain_relic has them to take from. StS
+  // fills and shuffles them once, in Exordium's constructor (TheCity does not
+  // call initializeRelicList), so they last the whole run (§6.32). One
+  // generator per pool, as StS seeds each with its own java.util.Random.
+  for (RelicTier tier : {RelicTier::Common, RelicTier::Uncommon,
+                         RelicTier::Rare, RelicTier::Shop, RelicTier::Boss}) {
+    std::vector<RelicId>& pool = run.relic_pools[static_cast<int>(tier)];
+    pool = relic_pool(tier);
+    std::mt19937 rng = make_stream(run_seed, RngStream::RelicPool,
+                                   static_cast<uint32_t>(tier));
+    std::shuffle(pool.begin(), pool.end(), rng);
+  }
   run.obtain_relic(RelicId::BurningBlood);
 
   for (const Card& card : starter_deck()) run.add_card(card);
@@ -536,6 +549,12 @@ bool RunState::obtain_relic(RelicId id) {
   if (has_relic(id)) return false;
   relics.push_back(HeldRelic{id, 0});
 
+  // Out of its pool (Rob, §6.32 P2). Every tier relic a run holds was popped
+  // to get it, so in a run this finds nothing; a hand-built state that is
+  // given a relic must not draw it again.
+  std::vector<RelicId>& pool = relic_pools[static_cast<int>(relic_tier(id))];
+  pool.erase(std::remove(pool.begin(), pool.end(), id), pool.end());
+
   // Pickup effects (§3.2). These fire once, the moment the relic is taken —
   // they are not combat triggers and do not go through the action queue,
   // because there is no fight to queue into.
@@ -657,19 +676,19 @@ bool RunState::obtain_relic(RelicId id) {
     // grants chest and elite relics (v2-spec.md §6.4) rather than on StS's
     // reward screen. Because they arrive after the curse, an Omamori or
     // Darkstone among them is too late for it (wiki.gg, both relics).
-    // returnRandomScreenlessRelic redraws the four relics that open a screen on
-    // pickup, so they are excluded here.
+    // returnRandomScreenlessRelic redraws past the four relics that open a
+    // screen on pickup. All three are drawn before any is obtained, as StS
+    // puts all three on the screen first.
     case RelicId::CallingBell: {
       add_card(Card{CardId::CurseOfTheBell});
-      std::mt19937 rng = make_stream(run_seed, RngStream::RelicEffect,
-                                     static_cast<uint32_t>(id));
+      std::vector<RelicId> granted;
       for (RelicTier tier :
            {RelicTier::Common, RelicTier::Uncommon, RelicTier::Rare}) {
-        if (const std::optional<RelicId> granted =
-                random_screenless_relic(tier, rng)) {
-          obtain_relic(*granted);
+        if (const std::optional<RelicId> drawn = draw_screenless_relic(tier)) {
+          granted.push_back(*drawn);
         }
       }
+      for (RelicId relic : granted) obtain_relic(relic);
       break;
     }
 
@@ -911,40 +930,75 @@ RelicTier relic_tier_standard(std::mt19937& rng) {
   return RelicTier::Rare;
 }
 
-std::optional<RelicId> RunState::random_relic(
-    RelicTier tier, std::mt19937& rng,
-    const std::vector<RelicId>& exclude) const {
-  const std::vector<RelicId>& pool = relic_pool(tier);
-  // Drawn WITHOUT REPLACEMENT against what is already held, rather than
-  // re-rolling until new: a retry loop consumes a variable number of draws, so
-  // an unrelated change would shift every later roll in the run.
-  std::vector<RelicId> candidates;
-  for (RelicId id : pool) {
-    if (has_relic(id)) continue;
-    if (std::find(exclude.begin(), exclude.end(), id) != exclude.end()) continue;
-    // A relic that cannot spawn now stays in the pool for later, as in StS,
-    // where returnRandomRelicKey falls back to the pool's end without removing
-    // it.
-    if (!relic_can_spawn(id)) continue;
-    candidates.push_back(id);
+RelicTier shop_relic_tier_for_roll(int roll) {
+  if (roll < kShopRelicTierChances[0]) return RelicTier::Common;
+  if (roll < kShopRelicTierChances[0] + kShopRelicTierChances[1]) {
+    return RelicTier::Uncommon;
   }
-  // A tier CAN be exhausted late in a long run. Signalling it is the point:
-  // returning a held relic here would have obtain_relic reject it, and the
-  // award would vanish with no caller able to tell.
-  if (candidates.empty()) return std::nullopt;
-  return candidates[std::uniform_int_distribution<size_t>(
-      0, candidates.size() - 1)(rng)];
+  return RelicTier::Rare;
 }
 
-std::optional<RelicId> RunState::random_screenless_relic(
-    RelicTier tier, std::mt19937& rng) const {
-  // returnRandomScreenlessRelic redraws these four, which open a screen on
-  // pickup. Excluding them from the draw gives the same distribution with one
-  // draw rather than a retry loop.
-  static const std::vector<RelicId> kNotScreenless = {
-      RelicId::BottledFlame, RelicId::BottledLightning,
-      RelicId::BottledTornado, RelicId::Whetstone};
-  return random_relic(tier, rng, kNotScreenless);
+RelicTier shop_relic_tier(std::mt19937& rng) {
+  return shop_relic_tier_for_roll(
+      std::uniform_int_distribution<int>(0, 99)(rng));
+}
+
+std::optional<RelicId> RunState::draw_relic(RelicTier tier, PoolEnd end) {
+  std::vector<RelicId>& pool = relic_pools[static_cast<int>(tier)];
+  std::optional<RelicId> drawn;
+  if (pool.empty()) {
+    // Both of StS's variants fall through by calling returnRandomRelicKey,
+    // so the next pool is taken from the FRONT even by a shop's back draw.
+    switch (tier) {
+      case RelicTier::Common:
+      case RelicTier::Shop:
+        drawn = draw_relic(RelicTier::Uncommon, PoolEnd::Front);
+        break;
+      case RelicTier::Uncommon:
+        drawn = draw_relic(RelicTier::Rare, PoolEnd::Front);
+        break;
+      default:
+        // Rare would give Circlet and boss Red Circlet; neither is in the
+        // vocabulary (relic.h). Starter and special are never pooled.
+        return std::nullopt;
+    }
+  } else if (end == PoolEnd::Front || tier == RelicTier::Boss) {
+    // The boss pool is `remove(0)` in returnEndRandomRelicKey too.
+    drawn = pool.front();
+    pool.erase(pool.begin());
+  } else {
+    drawn = pool.back();
+    pool.pop_back();
+  }
+  // Popped BEFORE the test, and not put back: a relic that cannot spawn now is
+  // gone for the run. The retry is returnEndRandomRelicKey on the original
+  // tier, so it takes the back. Each retry pops, so this ends.
+  if (drawn && !relic_can_spawn(*drawn)) {
+    return draw_relic(tier, PoolEnd::Back);
+  }
+  return drawn;
+}
+
+std::optional<RelicId> RunState::draw_screenless_relic(RelicTier tier) {
+  // A loop over draw_relic, as returnRandomScreenlessRelic loops over
+  // returnRandomRelicKey: each relic passed over has been popped.
+  const auto opens_a_screen = [](RelicId id) {
+    return id == RelicId::BottledFlame || id == RelicId::BottledLightning ||
+           id == RelicId::BottledTornado || id == RelicId::Whetstone;
+  };
+  std::optional<RelicId> drawn = draw_relic(tier);
+  while (drawn && opens_a_screen(*drawn)) drawn = draw_relic(tier);
+  return drawn;
+}
+
+std::optional<RelicId> RunState::draw_noncampfire_relic(RelicTier tier) {
+  const auto campfire = [](RelicId id) {
+    return id == RelicId::Girya || id == RelicId::PeacePipe ||
+           id == RelicId::Shovel;
+  };
+  std::optional<RelicId> drawn = draw_relic(tier);
+  while (drawn && campfire(*drawn)) drawn = draw_relic(tier);
+  return drawn;
 }
 
 void RunState::roll_potion_drop(int rewards_already_on_screen, bool grant,
@@ -1063,13 +1117,12 @@ void RunState::open_chest() {
 
   const RelicTier tier = chest_tier_for_roll(size, roll);
 
-  // Drawn now, obtained last: Matryoshka's relic is collected first (below).
-  const std::optional<RelicId> chest_relic = random_relic(tier, rng);
-
-  // Matryoshka (§6.20). Its draws come AFTER every chest draw above, so holding
+  // Matryoshka (§6.20). Its roll comes AFTER every chest roll above, so holding
   // it cannot change what the chest itself rolls — the stream is an interface.
-  // Its relic is still OBTAINED before the chest's: StS fires onChestOpen before
-  // the chest adds its own relic, and acquisition order is hook order later.
+  // Its relic is POPPED first, though: StS fires onChestOpen before the chest
+  // adds its own relic (AbstractChest.open), so when both draw from one tier
+  // Matryoshka's is the front relic and the chest's the next (§6.32). It is
+  // obtained first too, and acquisition order is hook order later.
   //
   // The chest's relics in reward-list order: Matryoshka's, added in
   // onChestOpen, then the chest's own.
@@ -1085,16 +1138,13 @@ void RunState::open_chest() {
         std::uniform_int_distribution<int>(0, 99)(rng) < kMatryoshkaCommonChance
             ? RelicTier::Common
             : RelicTier::Uncommon;
-    // Never the chest's own relic: StS pops both from the same shuffled pool,
-    // so they cannot coincide.
-    std::vector<RelicId> exclude;
-    if (chest_relic) exclude.push_back(*chest_relic);
-    if (const std::optional<RelicId> extra =
-            random_relic(extra_tier, rng, exclude)) {
+    if (const std::optional<RelicId> extra = draw_relic(extra_tier)) {
       relics_on_offer.push_back(*extra);
     }
   }
-  if (chest_relic) relics_on_offer.push_back(*chest_relic);
+  if (const std::optional<RelicId> chest_relic = draw_relic(tier)) {
+    relics_on_offer.push_back(*chest_relic);
+  }
 
   // N'loth's Hungry Face (onChestOpenAfter, after the chest has added its
   // relic): removeOneRelicFromRewards takes the FIRST relic on the list, so
@@ -1300,7 +1350,7 @@ void RunState::rest_dig() {
   std::mt19937 rng =
       make_stream(run_seed, RngStream::Relic, static_cast<uint32_t>(floor));
   if (const std::optional<RelicId> drawn =
-          random_relic(relic_tier_standard(rng), rng)) {
+          draw_relic(relic_tier_standard(rng))) {
     obtain_relic(*drawn);
   }
   leave_room();
@@ -1371,6 +1421,31 @@ std::vector<CardId> reward_pool(CardRarity rarity, bool prismatic) {
                COLORLESS_UNCOMMON_POOL.end());
   }
   return out;
+}
+
+void RunState::stock_shop_relics(std::mt19937& rng) {
+  // Three relics. The first two roll a tier at the shop's own odds; the THIRD
+  // is always Shop tier, which is what makes shop-exclusive relics obtainable
+  // at all. ShopScreen.initRelics draws them with returnRandomRelicEnd, from
+  // the BACK of each pool (§6.32). Popping is what keeps two shelves of one
+  // tier from offering the same relic.
+  shop_relics.clear();
+  for (int i = 0; i < 3; ++i) {
+    const RelicTier tier = i == 2 ? RelicTier::Shop : shop_relic_tier(rng);
+    const std::optional<RelicId> drawn = draw_relic(tier, PoolEnd::Back);
+    // Empty only where StS would stock Circlet, which Act 1 cannot reach.
+    if (!drawn) continue;
+    ShopRelic offer;
+    offer.id = *drawn;
+    // Priced by the relic's OWN tier, as StoreRelic reads relic.getPrice(): a
+    // relic that fell through from an empty pool costs what its tier costs.
+    const float jitter = std::uniform_real_distribution<float>(0.95f, 1.05f)(rng);
+    offer.price = discounted_price(static_cast<int>(
+        static_cast<float>(
+            kRelicTierPrices[static_cast<int>(relic_tier(*drawn))]) *
+        jitter));
+    shop_relics.push_back(offer);
+  }
 }
 
 void RunState::generate_shop() {
@@ -1456,29 +1531,7 @@ void RunState::generate_shop() {
   // Relic-aware: Smiling Mask pins it, the discount relics scale it.
   shop_remove_price = removal_price();
 
-  // Three relics. The first two roll a tier; the THIRD is always Shop tier,
-  // which is what makes shop-exclusive relics obtainable at all.
-  //
-  // Drawn without replacement against the shelf as well as against held relics:
-  // two slots can roll the same tier, and without `already_stocked` they could
-  // offer the identical relic twice. Buying the second would charge full price
-  // for a relic already owned.
-  shop_relics.clear();
-  std::vector<RelicId> already_stocked;
-  for (int i = 0; i < 3; ++i) {
-    const RelicTier tier =
-        i == 2 ? RelicTier::Shop : relic_tier_standard(rng);
-    const std::optional<RelicId> drawn = random_relic(tier, rng, already_stocked);
-    // An exhausted tier leaves the slot empty rather than stocking a duplicate.
-    if (!drawn) continue;
-    already_stocked.push_back(*drawn);
-    ShopRelic offer;
-    offer.id = *drawn;
-    const float jitter = std::uniform_real_distribution<float>(0.95f, 1.05f)(rng);
-    offer.price = discounted_price(static_cast<int>(
-        static_cast<float>(kRelicTierPrices[static_cast<int>(tier)]) * jitter));
-    shop_relics.push_back(offer);
-  }
+  stock_shop_relics(rng);
 
   // Three potions.
   shop_potions.clear();
@@ -2044,21 +2097,17 @@ void RunState::end_combat() {
     if (elite) {
       std::mt19937 relic_rng =
           make_stream(run_seed, RngStream::Relic, static_cast<uint32_t>(floor));
-      const int count = has_relic(RelicId::BlackStar) ? 2 : 1;
-      for (int i = 0; i < count; ++i) {
-        // Excluding what this same screen already drew, so an elite cannot pay
-        // the same relic twice.
-        std::vector<RelicId> exclude = elite_relics;
-        // Black Star's extra relic is never a campfire relic: StS draws it with
-        // returnRandomNonCampfireRelic, which re-draws past Girya, Peace Pipe
-        // and Shovel (MonsterRoomElite.dropReward; wiki.gg agrees).
-        if (i > 0) {
-          exclude.push_back(RelicId::Girya);
-          exclude.push_back(RelicId::PeacePipe);
-          exclude.push_back(RelicId::Shovel);
-        }
-        if (const std::optional<RelicId> drawn = random_relic(
-                relic_tier_standard(relic_rng), relic_rng, exclude)) {
+      if (const std::optional<RelicId> drawn =
+              draw_relic(relic_tier_standard(relic_rng))) {
+        elite_relics.push_back(*drawn);
+      }
+      // Black Star's extra relic is never a campfire relic: StS draws it with
+      // returnRandomNonCampfireRelic, which re-draws past Girya, Peace Pipe
+      // and Shovel, consuming each (MonsterRoomElite.dropReward; wiki.gg
+      // agrees).
+      if (has_relic(RelicId::BlackStar)) {
+        if (const std::optional<RelicId> drawn =
+                draw_noncampfire_relic(relic_tier_standard(relic_rng))) {
           elite_relics.push_back(*drawn);
         }
       }
@@ -2772,7 +2821,7 @@ void RunState::apply_wheel_result(int result) {
       std::mt19937 rng =
           make_stream(run_seed, RngStream::Relic, static_cast<uint32_t>(floor));
       if (const std::optional<RelicId> relic =
-              random_screenless_relic(relic_tier_standard(rng), rng)) {
+              draw_screenless_relic(relic_tier_standard(rng))) {
         obtain_relic(*relic);
       }
       break;
@@ -2808,7 +2857,7 @@ bool RunState::choose_event_option(EventOption option) {
   const auto random_event_relic = [this]() -> std::optional<RelicId> {
     std::mt19937 rng =
         make_stream(run_seed, RngStream::Relic, static_cast<uint32_t>(floor));
-    return random_screenless_relic(relic_tier_standard(rng), rng);
+    return draw_screenless_relic(relic_tier_standard(rng));
   };
 
   switch (option) {
@@ -3111,7 +3160,7 @@ void RunState::search_dead_adventurer(int roll) {
         event_fight_gold += kDeadAdventurerGold;
       } else if (event.rewards[i] == DeadAdventurerReward::Relic) {
         if (const std::optional<RelicId> relic =
-                random_relic(relic_tier_standard(relic_rng), relic_rng)) {
+                draw_relic(relic_tier_standard(relic_rng))) {
           event_fight_relics.push_back(*relic);
         }
       }
@@ -3132,7 +3181,7 @@ void RunState::search_dead_adventurer(int roll) {
     std::mt19937 rng =
         make_stream(run_seed, RngStream::Relic, static_cast<uint32_t>(floor));
     if (const std::optional<RelicId> relic =
-            random_screenless_relic(relic_tier_standard(rng), rng)) {
+            draw_screenless_relic(relic_tier_standard(rng))) {
       obtain_relic(*relic);
     }
   }

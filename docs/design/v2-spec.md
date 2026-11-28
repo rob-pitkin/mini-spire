@@ -409,7 +409,8 @@ in one stream never perturbs another.**
 | `shop` | stock, prices, discount slot |
 | `event` | the `?` roll and which event it becomes. **One persistent stream for the run**, not per floor, with the pick drawn from a copy (Rob E2, 2026-10-22): that is what reproduces the shrine re-entry bug (§4.1, `events.md` §2.3). An event's own rolls go on a separate per-floor stream (E3), as StS's `miscRng` is re-seeded per floor |
 | `potion` | drop rolls (40% base, with drift) |
-| `relic` | which relic a chest or elite grants |
+| `relic` | the tier a chest, elite, Dig or event relic is drawn from. Which relic is popped from the run's shuffled pools, which draw no numbers (`relic-effects.md` §6.32) |
+| `relic_pool[tier]` | the shuffle of each relic tier's pool, once per run, one generator per tier (Rob P4, `relic-effects.md` §6.32) |
 | `auto_resolve` | §9's engine-side policies — **must be its own stream**, so an auto-resolved shrine cannot shift the fights after it |
 
 Derivation: `stream_seed = hash(run_seed, stream_id, index)` — splitmix or
@@ -849,6 +850,14 @@ progression, and the single 50%-off card. No corrections needed.
 | 5 | colorless **UNCOMMON** |
 | 6 | colorless **RARE** |
 | 7–9 | relics — slots 0/1 by tier roll, **slot 2 is always the SHOP tier** |
+
+**Relic shelves** (decompiled `ShopScreen.initRelics` and `rollRelicTier`,
+`relic-effects.md` §6.32, Rob P1): slots 0/1 roll their tier on `merchantRng`
+at **48/34/18**, not the 50/33/17 of elites and Dig. wiki.gg's Merchant page
+says 50/33/17; the decompiled code and `sts_lightspeed` agree on 48/34/18,
+which ships. Every shelf is popped from the **back** of its pool, and priced by
+the relic's own tier (`relic.getPrice()`), which differs from the rolled tier
+only after an empty pool falls through.
 | 10–12 | potions |
 | 13 | card removal |
 

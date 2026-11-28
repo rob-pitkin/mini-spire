@@ -117,6 +117,21 @@ inline constexpr int kRegalPillowHeal = 15;
 inline constexpr int kRelicTierChances[] = {50, 33, 17};
 RelicTier relic_tier_standard(std::mt19937& rng);
 
+// The shop's own tier roll for its first two relic shelves, and not the one
+// above: ShopScreen.rollRelicTier is `roll < 48` common, `roll < 82` uncommon,
+// else rare, on merchantRng (relic-effects.md §6.32, Rob P1). sts_lightspeed
+// agrees; wiki.gg's Merchant page gives 50/33/17, the general figure.
+inline constexpr int kShopRelicTierChances[] = {48, 34, 18};
+RelicTier shop_relic_tier_for_roll(int roll);  // roll in [0, 99]
+RelicTier shop_relic_tier(std::mt19937& rng);
+
+// Which end of a relic pool a draw takes. The shop takes the back
+// (returnRandomRelicEnd); every other source takes the front
+// (returnRandomRelic).
+enum class PoolEnd { Front, Back };
+
+inline constexpr int kNumRelicTiers = static_cast<int>(RelicTier::Special) + 1;
+
 // Treasure chests do NOT use the standard distribution. A chest first rolls a
 // size — 50% small, 33% medium, 17% large — and the size sets the tier odds:
 //
@@ -422,6 +437,13 @@ struct RunState {
   std::vector<HeldRelic> relics;
   std::vector<PotionId> potions;
 
+  // The relics still to be drawn this run, one pool per tier, indexed by
+  // RelicTier (relic-effects.md §6.32). Common, uncommon, rare, shop and boss
+  // are filled and shuffled by start(); starter and special stay empty. A draw
+  // pops, so a relic offered and not taken is gone for the run, as in StS.
+  // Not observed: a human cannot see the pools.
+  std::array<std::vector<RelicId>, kNumRelicTiers> relic_pools;
+
   // Potion Belt raises this by 2; Sozu takes potions away entirely.
   int potion_slots = kBasePotionSlots;
 
@@ -608,6 +630,10 @@ struct RunState {
   // Also fires the relic's PICKUP effect, if it has one (Strawberry's Max HP,
   // War Paint's upgrades). Those run here rather than at a trigger site because
   // there is no fight to queue them into.
+  //
+  // And takes the relic out of its pool, if it is still there (Rob, §6.32 P2).
+  // In a run that removes nothing, since every tier relic held was popped to
+  // get it; it keeps a hand-built state from drawing a relic it holds.
   bool obtain_relic(RelicId id);
 
   // --- pending deck choices (§6.23; v2-spec §6.1) ---
@@ -658,7 +684,7 @@ struct RunState {
                          const std::vector<int>& uids);
 
   // StS's relic canSpawn, for the relics whose gate depends on the run rather
-  // than the floor. random_relic skips a relic this refuses.
+  // than the floor. draw_relic consumes a relic this refuses and draws again.
   bool relic_can_spawn(RelicId id) const;
 
   // How many of Girya, Peace Pipe and Shovel are held — the campfire relics,
@@ -762,23 +788,28 @@ struct RunState {
   // apply out of combat.
   void heal(int amount);
 
-  // Draws a relic of `tier`, excluding any already held so a run never sees a
-  // duplicate offered.
-  // Empty when the tier is exhausted — every relic in it is already held. That
-  // is reachable late in a long run, and returning a held relic instead would
-  // make the award silently evaporate inside obtain_relic.
+  // Pops a relic of `tier` from relic_pools (relic-effects.md §6.32):
+  // returnRandomRelicKey from the front, returnEndRandomRelicKey from the back.
+  // Draws no random numbers; the pools were shuffled at the start of the run.
   //
-  // `exclude` keeps a single shop's shelf from stocking one relic twice: the
-  // draw is without replacement against held relics AND against this list.
-  std::optional<RelicId> random_relic(
-      RelicTier tier, std::mt19937& rng,
-      const std::vector<RelicId>& exclude = {}) const;
+  // - An empty tier falls through: common to uncommon, uncommon to rare, shop
+  //   to uncommon, always to the FRONT of the next pool, from either end.
+  // - A relic that cannot spawn (relic_can_spawn) is consumed, and the draw
+  //   retries from the back of the original tier.
+  // - Empty where StS would give Circlet (rare exhausted) or Red Circlet (boss
+  //   exhausted). Neither is in the vocabulary (relic.h; Rob, §6.32 P3).
+  std::optional<RelicId> draw_relic(RelicTier tier,
+                                    PoolEnd end = PoolEnd::Front);
 
-  // returnRandomScreenlessRelic: random_relic without the four relics that
-  // open a screen on pickup (Bottled Flame, Lightning, Tornado, Whetstone).
-  // Calling Bell's three relics and most event relics (events.md §4.4).
-  std::optional<RelicId> random_screenless_relic(RelicTier tier,
-                                                 std::mt19937& rng) const;
+  // returnRandomScreenlessRelic: draws again while the relic is one that opens
+  // a screen on pickup (Bottled Flame, Lightning, Tornado, Whetstone). Each
+  // relic passed over is consumed. Calling Bell's three relics and the event
+  // relics (events.md §4.4).
+  std::optional<RelicId> draw_screenless_relic(RelicTier tier);
+
+  // returnRandomNonCampfireRelic: draws again past Girya, Peace Pipe and
+  // Shovel, consuming each. Black Star's second elite relic.
+  std::optional<RelicId> draw_noncampfire_relic(RelicTier tier);
 
   // Opens a treasure chest: rolls its size, then gold and the relic tier from
   // a SINGLE shared roll (§4).
@@ -804,6 +835,13 @@ struct RunState {
 
   // Stocks the shop on arrival.
   void generate_shop();
+
+  // The three relic shelves, on the shop's generator (generate_shop's, which
+  // rolls the cards first). Per shelf: the tier (shop_relic_tier, or Shop for
+  // the third), a draw from the back of that pool, then the price jitter.
+  // Its own function so a test can replay those rolls on a copy of the
+  // generator.
+  void stock_shop_relics(std::mt19937& rng);
 
   // Buys `shop_cards[index]` if it is affordable and unsold.
   void buy_card(int index);

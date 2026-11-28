@@ -523,6 +523,31 @@ TEST(BigFish, BoxGivesARegretAndARelic) {
   EXPECT_EQ(run.relics.size(), relics + 1);
 }
 
+// returnRandomScreenlessRelic (relic-effects.md §6.32): whatever tier the box
+// rolls, the relics that open a screen are drawn past and consumed. Bottled
+// Flame can spawn here (Anger), so only the redraw keeps it out. Every floor
+// is a different roll on the Relic stream; the assertion holds for each.
+TEST(BigFish, TheBoxsRelicIsDrawnPastTheScreenRelics) {
+  for (int floor = 1; floor <= 15; ++floor) {
+    RunState run = late_run();
+    run.floor = floor;
+    run.add_card(Card{CardId::Anger});
+    run.relic_pools[static_cast<int>(RelicTier::Common)] = {RelicId::Whetstone,
+                                                           RelicId::Anchor};
+    run.relic_pools[static_cast<int>(RelicTier::Uncommon)] = {
+        RelicId::BottledFlame, RelicId::Kunai};
+    run.relic_pools[static_cast<int>(RelicTier::Rare)] = {RelicId::Calipers};
+    run.begin_event(EventId::BigFish);
+    run.choose_event_option(EventOption::BigFishBox);
+    EXPECT_FALSE(run.has_relic(RelicId::Whetstone)) << "floor " << floor;
+    EXPECT_FALSE(run.has_relic(RelicId::BottledFlame)) << "floor " << floor;
+    EXPECT_TRUE(run.has_relic(RelicId::Anchor) ||
+                run.has_relic(RelicId::Kunai) ||
+                run.has_relic(RelicId::Calipers))
+        << "floor " << floor;
+  }
+}
+
 // An Omamori ALREADY held blocks the Box's Regret.
 TEST(BigFish, AnOmamoriHeldBeforeTheBoxBlocksItsRegret) {
   RunState run = late_run();

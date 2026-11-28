@@ -40,6 +40,9 @@ enum class RngStream : uint32_t {
                   // collision-free index.
   EventMisc,      // an event's own rolls — StS's miscRng, which it re-seeds on
                   // every floor. Indexed by floor (events.md §2.4, Rob E3)
+  RelicPool,      // the shuffle of each relic tier's pool, once per run at
+                  // RunState::start. INDEXED BY RelicTier, as StS seeds one
+                  // java.util.Random per pool (relic-effects.md §6.32, Rob P4)
 
   // APPEND ONLY. A stream's position is baked into every seed derived from it,
   // so inserting a value in the middle silently changes every run.

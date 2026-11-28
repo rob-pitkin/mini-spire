@@ -269,8 +269,10 @@ Colored Mushrooms: a Vulnerable player takes 25% more from NORMAL damage, not
 2026-10-18, task #51): its +1 energy sat in the energy-relic list, so the
 command below counted it, and its 6-card cap did not exist. The cap shipped
 with the curse work (`curse-effects.md` §3.3), so the count is now whole again.
-Tiny House is still the one relic counted with a half missing (its card
-reward).
+Tiny House is still counted with a half missing (its card reward), and so is
+The Courier (found 2026-11-25, §6.32): its discount is built and its restock is
+not (task #67). Both are counted, because the command counts a relic whose id
+the code references.
 
 Counted from the source, not estimated — a relic counts as wired when its
 `RelicId` is referenced from code (not from the pool tables or a comment).
@@ -372,7 +374,9 @@ of these is Boss tier, and no run can obtain a Boss-tier relic today: the three
 `random_relic` call sites pass chest tiers, `relic_tier_standard`
 (common/uncommon/rare) and `RelicTier::Shop` — never `Boss`. Neow is the only
 boss-relic source in an Act 1 run (§4.4) and is not implemented. Verified by
-reading all three sites, not by grep.
+reading all three sites, not by grep. (Since §6.32 the draws are `draw_relic`
+and its two redraw loops, at more sites; none passes `Boss`, and the boss pool
+exists for Neow.)
 
 **So when Neow is implemented, this becomes a live parity bug** — an agent would
 train against eleven relics that are pure upside. Neow must not ship before the
@@ -872,7 +876,7 @@ so this is one uniform draw over `[0, kNumPotions)` and needs no new pool.
 
 **Tiny House is correct but unreachable.** It is Boss tier, and `random_relic` is
 never called with `RelicTier::Boss` at any of its four sites — nothing awards a
-boss relic yet. Same standing as Du-Vu Doll in §6.4: implemented, tested by
+boss relic yet (still true of `draw_relic` since §6.32). Same standing as Du-Vu Doll in §6.4: implemented, tested by
 calling `obtain_relic` directly, and waiting on the boss encounter (§11 step 8).
 
 **Ceramic Fish needed no funnel** — `add_card` was already the only way a card
@@ -1258,7 +1262,9 @@ Two orderings, deliberately different:
 `MatryoshkaDoesNotChangeWhatTheChestItselfRolls` compares a charged Matryoshka
 against a SPENT one, not against none. `random_relic` excludes held relics, so
 a baseline without Matryoshka has a different candidate list and could draw a
-different chest relic for that reason alone.
+different chest relic for that reason alone. Since §6.32 Matryoshka's relic is
+also POPPED first, so the test asserts the chest's gold and tier, and that when
+the two share a tier Matryoshka took the relic the chest would have had.
 
 **Ancient Tea Set** (decompiled `AncientTeaSet`; wiki.gg agrees). Entering a Rest
 site arms it — in `fire_room_entry_relics`, beside Eternal Feather — whatever
@@ -1384,7 +1390,9 @@ Skill, Tornado any Power. A starter deck has none, so no Bottle can spawn until
 a card is added — which our pools did not know. `RunState::relic_can_spawn` now
 applies those gates inside `random_relic`, skipping the relic without removing
 it, as StS falls back to the pool's end. `CardRarity` has no Basic, so
-`is_basic_card` enumerates the starters.
+`is_basic_card` enumerates the starters. ⚠️ Corrected 2026-11-25 (§6.32): StS
+does remove it. `returnRandomRelicKey` pops the relic before it tests
+`canSpawn`, and a relic that fails is not put back.
 
 ⚠️ `relic.h` said every conditional gate was *satisfiable* in Act 1, which is
 true and was read as "can be ignored". Reading all 35 decompiled `canSpawn`
@@ -2104,3 +2112,236 @@ queuing a choice (4).
   observation shows the queue. The alternatives: observe only the front reward
   (Prayer Wheel's model today, a recorded gap), or a (reward, card) action that
   picks from any reward (an action-space change with no mechanical benefit).
+
+### 6.32 Relic pools consumed on draw (task #22)
+
+**Status: agreed with Rob 2026-11-25, and built.** The outline: a run-scoped
+pool per tier, shuffled once per run, popped on draw, with StS's fallthrough
+from an empty tier. P1: the shop rolls relic tiers at the decompiled
+48/34/18, fixed in this batch. P2: `obtain_relic` takes the relic out of its
+pool. P3: an exhausted rare or boss pool gives nothing; Circlet and Red
+Circlet stay out of the vocabulary. P4: a new `RngStream::RelicPool`, one
+generator per tier. The Courier's restock (#67) is next, before Neow (#64).
+
+**Sources.** Decompiled `dungeons/AbstractDungeon` (`initializeRelicList`,
+`returnRandomRelicKey`, `returnEndRandomRelicKey`, `returnRandomRelic`,
+`returnRandomRelicEnd`, `returnRandomScreenlessRelic`,
+`returnRandomNonCampfireRelic`, `returnRandomRelicTier`),
+`dungeons/Exordium` and `dungeons/TheCity` (constructors),
+`shop/ShopScreen` (`initRelics`, `rollRelicTier`), `shop/StoreRelic`
+(constructor, `purchaseRelic`), `relics/AbstractRelic.getPrice`,
+`rooms/AbstractRoom` (`addRelicToRewards`, `addNoncampRelicToRewards`),
+`rooms/MonsterRoomElite.dropReward`, `rewards/chests/AbstractChest.open`,
+`relics/Matryoshka.onChestOpen`, `vfx/campfire/CampfireDigEffect`,
+`relics/CallingBell`, and the events `BigFish`, `DeadAdventurer`,
+`GremlinWheelGame`, `ScrapOoze`, `WeMeetAgain`. `sts_lightspeed`
+`GameContext::returnRandomRelic` and `Shop::setupRelics` /
+`Shop::rollRelicTier`. wiki.gg Relics and Merchant, checked 2026-11-25.
+
+**What StS does.**
+
+- **One set of pools per run.** `initializeRelicList` fills the common,
+  uncommon, rare, shop and boss pools for the class and shuffles each with its
+  own `java.util.Random(relicRng.randomLong())`, in that order. Only
+  `Exordium`'s constructor calls it; `TheCity` does not, so the pools last the
+  whole run. wiki.gg: "relics can only be encountered once in a run."
+- **A draw pops.** `returnRandomRelicKey(tier)` removes the pool's first relic
+  (`remove(0)`) and returns it. Nothing puts a relic back, so a relic that is
+  offered and not taken is gone: a shop shelf left unbought, a skipped reward,
+  a smoked elite's relic, the relic N'loth's Hungry Face removes.
+- **The shop takes from the back.** `ShopScreen.initRelics` calls
+  `returnRandomRelicEnd`, which removes the pool's last relic. Every other
+  source calls `returnRandomRelic` and takes the first. The boss tier is the
+  exception: `remove(0)` in both variants.
+- **An empty tier falls through.** Common to uncommon, uncommon to rare, rare
+  to Circlet, shop to uncommon, boss to Red Circlet. Both variants fall through
+  by calling `returnRandomRelicKey` on the next tier, so a shop draw from an
+  empty common pool takes the **front** of the uncommon pool.
+- **A relic that cannot spawn is consumed.** Both variants pop first and test
+  `canSpawn` after. A relic that fails is not put back: the draw retries with
+  `returnEndRandomRelicKey` on the original tier, which pops from the back and
+  tests again. So a Bottled Flame drawn while the deck has no non-basic Attack
+  is gone for the run, and so is a Courier, Maw Bank, Old Coin or Smiling Mask
+  drawn for a shop shelf.
+- **The redraw loops consume.** `returnRandomScreenlessRelic` calls
+  `returnRandomRelicKey` again while the result is Bottled Flame, Lightning,
+  Tornado or Whetstone, and `returnRandomNonCampfireRelic` while it is Girya,
+  Peace Pipe or Shovel. Each call pops, so every relic the loop passes over is
+  gone too.
+- **Matryoshka pops before the chest.** `AbstractChest.open` calls every
+  relic's `onChestOpen` before it adds the chest's own relic. The chest's tier
+  was fixed when the chest was made (`randomizeReward`).
+- **A shop relic's price is its own tier's.** `StoreRelic`'s constructor reads
+  `relic.getPrice()`, so a relic that fell through to another tier is priced
+  by the tier it came from.
+- **The shop's tier odds are not the elite's.** `ShopScreen.rollRelicTier`
+  rolls `merchantRng.random(99)`: under 48 common, under 82 uncommon, else
+  rare, so 48/34/18. Elites, Dig and events use 50/33/17. `sts_lightspeed`'s
+  `Shop::rollRelicTier` has the same 48 and 82. wiki.gg's Merchant page gives
+  50/33/17 for the shop (P1).
+
+**What the engine does today.** `random_relic` draws uniformly from the static
+`relic_pool(tier)` minus held relics, an `exclude` list and relics that cannot
+spawn, and removes nothing. So:
+
+- an unbought or skipped relic can be offered again;
+- an empty tier returns nothing instead of falling through;
+- a relic that cannot spawn stays available. §6.23 says this matches StS
+  ("skipping the relic without removing it, as StS falls back to the pool's
+  end"). It does not: `remove(0)` has already taken it out;
+- the redraw filters exclude the relics without consuming them;
+- the chest draws its relic before Matryoshka draws;
+- the shop rolls relic tiers at 50/33/17 and prices by the rolled tier.
+
+Each draw also takes one uniform pick from the floor's stream, which StS does
+not: its pops use no random numbers.
+
+**The engine design.**
+
+- `RunState::relic_pools`: one `std::vector<RelicId>` per tier, indexed by
+  `RelicTier`. Common, uncommon, rare, shop and boss are filled; starter and
+  special stay empty. `RunState::start` fills them from `relic_pool(tier)` and
+  shuffles each before the starter relic is obtained. Plain vectors, so
+  `clone()` stays a copy.
+- `draw_relic(tier, PoolEnd)` is `returnRandomRelicKey` (`PoolEnd::Front`) or
+  `returnEndRandomRelicKey` (`PoolEnd::Back`), with the fallthrough and the
+  `canSpawn` retry above. `draw_screenless_relic(tier)` and
+  `draw_noncampfire_relic(tier)` are the two redraw loops. None takes a
+  generator. They replace `random_relic` and `random_screenless_relic`, and
+  the `exclude` parameter goes: popping already keeps a shelf, a chest and an
+  elite screen from offering one relic twice.
+- The tier rolls stay where they are, on the floor's Relic stream (the shop's
+  on the Shop stream, as StS rolls them on `merchantRng`).
+- The draw sites:
+
+| site | StS call | end | redraw |
+|---|---|---|---|
+| chest (`open_chest`) | `addRelicToRewards(tier)` | front | — |
+| Matryoshka, popped before the chest | `addRelicToRewards(COMMON or UNCOMMON)` | front | — |
+| Dig (`rest_dig`) | `returnRandomRelic(returnRandomRelicTier())` | front | — |
+| elite | `addRelicToRewards(tier)` | front | — |
+| Black Star's second relic | `addNoncampRelicToRewards` | front | campfire |
+| shop shelves 0–2 | `returnRandomRelicEnd` | back | — |
+| Big Fish, Scrap Ooze, We Meet Again, Wheel of Change, Dead Adventurer's search | `returnRandomScreenlessRelic` | front | screenless |
+| Dead Adventurer's fight | `addRelicToRewards(returnRandomRelicTier())` | front | — |
+| Calling Bell, three relics | `returnRandomScreenlessRelic` | front | screenless |
+
+Neow (#64) will draw from these pools, including the boss pool for its slot 3.
+
+**What changes in the streams.** The uniform pick goes, so every later draw on
+the floor's Relic and Shop streams moves: Matryoshka's and Black Star's tier
+rolls, and in a shop the later shelves' rolls and jitters, the potions and the
+colorless cards, which it rolls after the relics. Calling Bell's three relics
+have fixed tiers, so its RelicEffect stream is no longer read at all. Every
+seed's relics and shops change, as #66 changed every seed's card rewards. A new stream, `RngStream::RelicPool`, is appended for the
+shuffles (P4).
+
+I checked for the #66 bug on the Relic stream: 7 sites build it fresh from
+(run_seed, Relic, floor), and no room reaches two of them. Dead Adventurer has
+both a search draw and a fight draw, but its three rewards hold one relic, so
+it draws once.
+
+**Not observed.** A human cannot see the pools or their order, so the run
+observation does not include them.
+
+**As built.**
+- `RunState::relic_pools`, `draw_relic`, `draw_screenless_relic`,
+  `draw_noncampfire_relic`, `shop_relic_tier_for_roll` and `shop_relic_tier`,
+  `kShopRelicTierChances`, `PoolEnd`, `RngStream::RelicPool`. `random_relic`,
+  `random_screenless_relic` and every `exclude` list are gone.
+- `RunState::start` fills and shuffles the pools before it obtains Burning
+  Blood. `obtain_relic` erases the relic from its tier's pool.
+- The shop's relic shelves are their own member, `stock_shop_relics(rng)`,
+  which `generate_shop` calls where the loop was, so a test can replay the
+  shelf rolls on a copy of the generator. The draws are unchanged by the move.
+- Calling Bell draws all three relics, then obtains them, as StS puts all
+  three on its screen before any is claimed. It no longer reads its
+  RelicEffect stream.
+- The curse tests' `hold_all_of_tier_except` now also leaves only `keep` in
+  the pool, as a run that had drawn the others would. It had pushed relics
+  into `relics` without `obtain_relic`, so the pools still held them and
+  Calling Bell's test drew something else.
+- `Chest.MatryoshkaDoesNotChangeWhatTheChestItselfRolls` asserted the chest's
+  relic was the same with or without a charge. That is no longer StS's
+  behaviour, so it now asserts the gold and the tier, and that when the two
+  share a tier Matryoshka took the relic the chest would have had.
+
+**Tests.** None depends on which relic a draw produced: each sets the pools
+it needs, or asserts what holds for every seed. C++ 1630/1630 (21 new tests,
+2 of them replacing the two removed; net +19), pytest 209/209.
+
+1. `RelicState.ObtainingARelicTakesItOutOfItsPool` (P2), and
+   `Bottles.ABottleThatCannotSpawnIsConsumed`, which replace the two tests of
+   the old exclusion.
+2. `RelicPools`: `StartFillsEachPoolWithItsTiersRelics` (a permutation of the
+   tier, over 20 seeds) and `EachPoolIsShuffledOnItsOwnGenerator` (P4, against
+   the same shuffle computed in the test).
+3. `RelicPools`: `AFrontDrawPopsTheFirstRelic`, `ABackDrawPopsTheLastRelic`,
+   `TheBossPoolPopsItsFrontFromEitherEnd`,
+   `AnEmptyPoolFallsThroughToTheNextPoolsFront` (from both ends),
+   `AnEmptyRareOrBossPoolGivesNothing` (P3).
+4. `RelicPools`: `ARelicThatCannotSpawnIsConsumedAndTheDrawRetriesFromTheBack`,
+   `TheCourierDrawnForAShopShelfIsConsumed`,
+   `TheScreenlessDrawConsumesWhatItPassesOver`,
+   `TheNonCampfireDrawConsumesWhatItPassesOver`.
+5. `RelicPools`: `TheShopShelvesComeFromThePoolsBacks` (and stay out of the
+   pools after the shop), `AShelfRelicThatFellThroughIsPricedByItsOwnTier`,
+   `TheShopRollsRelicTiersAt48_34_18` (every roll 0–99),
+   `TheShopShelvesRollTheShopsOwnTierOdds` (the replay, over 100 seeds).
+6. `RelicPools`: `AnElitesRelicLeavesThePoolEvenWhenSmoked`,
+   `MatryoshkaPopsBeforeTheChest`,
+   `CallingBellDrawsEachPoolsFrontPastTheScreenRelics`.
+7. `BigFish.TheBoxsRelicIsDrawnPastTheScreenRelics`, over floors 1–15.
+
+The replay test (5) holds on every seed. Whether it can catch the shop
+using the elite's odds depends on the rolls, because the two tables differ
+only at rolls 48, 49 and 82. Its 200 shelves reach one on this platform; the
+mutation below confirms it. Test 7 is the same: the box's tier is rolled,
+and a rare roll cannot show the redraw, since no rare relic opens a screen.
+
+**Mutation checks, all caught** (the tests that failed in brackets): a front
+draw taking the back (11); a boss back draw taking the back (1); a
+fallthrough keeping the caller's end (1); an empty common pool, or an empty
+uncommon pool, giving nothing (1; 3); a relic that cannot spawn put back (3);
+the spawn retry taking the front (1); no screenless redraw (4); no
+noncampfire redraw (2); `obtain_relic` leaving the pool (2); the pools not
+shuffled (1); every pool on one generator (1); the shelves from the front
+(1); a shelf priced by its rolled tier (1); the shelves at the elite's odds
+(1, the replay); the shop table at 50/33/17 (1); the chest popping before
+Matryoshka (1); a smoked elite drawing nothing (1); Black Star's relic, Calling
+Bell's relics or the event relics without their redraw (1; 2; 1).
+
+**The questions as they were put** (ruled above):
+
+- **P1. The shop's relic tier odds.** The decompiled `ShopScreen.rollRelicTier`
+  and `sts_lightspeed` both give 48/34/18. wiki.gg's Merchant page gives
+  50/33/17, the figure its Relics page gives for "most sources".
+  Recommended: 48/34/18, fixed in this batch. The decompiled code is the game,
+  a second source agrees, and it is the same loop the pool changes.
+- **P2. Held relics and the pools.** In StS every tier relic a run holds came
+  out of a pop, so the pools and the held relics never overlap; no Act 1
+  source grants a tier relic any other way. A test that calls `obtain_relic`
+  by hand does create an overlap, and a later draw could return a held relic
+  that `obtain_relic` then refuses. Recommended: `obtain_relic` takes the
+  relic out of its pool. In a real run that removes nothing, so it does not
+  change parity.
+- **P3. Circlet and Red Circlet.** relic.h leaves both out of the vocabulary
+  because StS awards them "only when every relic is already collected". With
+  popping, a rare draw reaches Circlet once the 28 rare relics have left the
+  pool, collected or not. Recommended: keep returning nothing for an exhausted
+  rare or boss tier, as now, and correct relic.h's reason. A run must pop all
+  28 rare relics in Act 1 first, and rare draws need a rare tier roll (17% or
+  18%) or the uncommon pool empty.
+- **P4. The shuffle's stream.** Recommended: append `RngStream::RelicPool`
+  and seed one generator per tier, `make_stream(run_seed, RelicPool, tier)`,
+  as StS seeds one `java.util.Random` per pool. Each tier's order then does not
+  depend on the others' sizes. `std::shuffle`, as the draw pile uses (its
+  cross-platform caveat is #10).
+
+**Found on the way: The Courier's restock is not built** (task #67). §7
+counts The Courier as wired under shop pricing, and only its discount is.
+`StoreRelic.purchaseRelic` restocks a bought relic from the back of a pool,
+on a shop tier roll, and the cards and potions restock too (wiki.gg Merchant:
+"all cards, relics, and potions sold restock when bought"; "Shop Relics are
+NOT restocked"). It needs this section's back draw and a shop generator that
+continues after the shop is made.
