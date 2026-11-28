@@ -1,7 +1,8 @@
 # The run environment (#9)
 
-Status: **step 1 agreed (Rob, 2026-11-28: R1–R4 as recommended, §2.6).**
-Steps 2–4 are outlined in §3 and get their own design rounds.
+Status: **step 1 agreed and built (Rob, 2026-11-28: R1–R4, §2.6; 34fda09).**
+Step 2 (§4): O1–O3 and O5–O8 ruled 2026-11-28; O4 waits on Rob's answer to
+the counter-proposal in §4.3. Steps 3–4 are outlined in §3.
 
 Rob placed this before bosses (#8) on 2026-11-28. v2-spec §5–8 and
 `run-reward.md` design most of it. What does not exist is any code that lets an
@@ -277,20 +278,7 @@ bosses (#8).
 
 ### 3.1 Step 2: the observation
 
-Rulings that will be needed:
-
-- **The recount.** Under the prefix-layout ruling (v2-spec §5.2), the run
-  observation is `CombatEnv`'s 4,111 floats plus the run-only blocks, and
-  §5.2's table predates that.
-- **Relics** (potion ruling U2): held relics and their counters are not in the
-  combat observation, and a human sees them. This includes Lizard Tail's spent
-  state and Sacred Bark's effect on the belt.
-- **Queued card rewards:** every reward in `queued_card_rewards` is observed,
-  not just the one on screen (Rob, 2026-11-25, `relic-effects.md` §6.31 O3).
-- **Open obs gaps:** #29 (per-copy costs in the piles) and #43 (cards waiting
-  in the card queue during a choice).
-- **The open grid's purpose** (block 18): its values follow from R2 and R3.
-- **Blocks 20 and 21:** Neow's blessings and the closed chest.
+Designed in §4.
 
 ### 3.2 Step 3: reward and the step cap
 
@@ -308,3 +296,266 @@ Rulings that will be needed:
 - Bound with pybind11, plus a Gymnasium `RunEnv` wrapper in `python/minispire`.
 - Its layout is versioned, as v2-spec §10.4 requires.
 - The v1.0.0 `MinispireEnv` (one fight) stays.
+
+## 4. Step 2: the observation
+
+### 4.1 The recount
+
+`CombatEnv` emits 4,111 floats today (`CombatEnv.OBS_SIZE`). The block sizes
+below were printed from the compiled constants (scratchpad `obs/count.cc`,
+session 68fe42ba):
+
+| block | floats | contents |
+|---|---:|---|
+| player | 53 | 9 base (HP, Max HP, block, energy, energy per turn, three counters, gold) + 44 status (7 debuffs, 37 powers) |
+| enemies | 235 | 5 slots × 47 (3 + 14 status + 7 intent + 23 kind) |
+| piles | 2,430 | 9 planes × 270: hand, draw, discard, exhaust, and 5 hand cost planes |
+| turn | 1 | |
+| choice | 1,358 | 8 header + 270 option slots × 4 + 270 staged |
+| potions | 34 | 33 counts + the belt's slots |
+| **total** | **4,111** | |
+
+v2-spec §5.2 was sized on v1.0.0's 1,772-float combat prefix. Here is each of
+its rows today:
+
+| §5.2 row | now |
+|---|---|
+| 1–4 player, enemies, piles, turn | in the prefix, at 53, 235, 2,430 and 1 |
+| 5 phase (8) | run-only, unchanged |
+| 6 run scalars (6) | gold is in the player block, and the potion count and slots are in the potion block, so 3 are left: floor, removal price, removal used |
+| 6b event parameters (4) | 10, re-sized as `events.md` §6 found (E10): + We Meet Again's gold, Scrap Ooze's damage and chance, Dead Adventurer's elite (one-hot of 3) |
+| 7 master deck, 10 bottled (270 each) | run-only, unchanged |
+| 8–9 relics and counters (140 each) | **in the prefix.** The 2026-09-14 ruling puts the blocks a fight shows ahead of the run-only ones, so `CombatEnv` gains them too |
+| 11 potions (33) | in the prefix already |
+| 12–15 map (1,162) | run-only, unchanged |
+| 16 boss (3) | added with #8: "blocks are added as their data sources land" (2026-09-14) |
+| 17 current event (25) | run-only, unchanged |
+| 18 pending purpose (~6) | O3 |
+| 19 offer prices (443) | the shop shelf; O3 and O5 settle the rest |
+| 20 Neow (23), 21 closed chest (3) | run-only, unchanged |
+| *(none)* the combat choice block (1,358) | built after §5.2 was written (Stage 4c). §5.2's "stretch blocks 18 and 19" leaning was never built |
+
+### 4.2 Proposed layout
+
+With every recommendation below taken:
+
+| part | block | floats |
+|---|---|---:|
+| prefix (`CombatEnv`) | today's six blocks | 4,111 |
+| | relics held | 140 |
+| | relic counters (O2) | 140 |
+| run-only | phase | 8 |
+| | run scalars: floor, removal price, removal used | 3 |
+| | event parameters | 10 |
+| | master deck | 270 |
+| | bottled cards | 270 |
+| | map: node types, edges, visited, column | 1,162 |
+| | current event | 25 |
+| | event options on screen (O6) | 56 |
+| | queued card rewards (O4) | 64 |
+| | shop shelf: card, relic and potion prices at `cost + 1` | 443 |
+| | potion rewards waiting | 33 |
+| | Neow's blessings | 23 |
+| | the closed chest | 3 |
+| **total** | | **6,761** |
+
+That is 3.82× v1.0.0's 1,772. The prefix is 4,391, and `CombatEnv` grows by
+the 280 relic floats. (Drafted at 8,047, with the sale tag and O4 at 1,080.)
+
+Not asked again, because it is already settled:
+
+- the prefix order (2026-09-14);
+- the map encoding (§5.3–5.4, ratified);
+- potions as a count vector (§5.6);
+- bottled cards in one plane (§5.7);
+- relic order unobserved (§5.8);
+- `cost + 1` for offers (§5.9);
+- `?` rooms staying `?` and the draw-pile order hidden (§5.10);
+- every queued reward observed (O3, 2026-11-25).
+
+Potion rewards get their own block because Cauldron's free potions can sit
+over a shelf that sells the same potions, and one block would collide.
+
+### 4.3 Questions for Rob
+
+**O1. The prefix outside a fight.** What do the combat blocks hold on the map,
+in a shop, and so on?
+
+- **(a) The player block carries the run's HP, Max HP and gold, and the potion
+  block the belt.** Recommended. A human sees all four in the top bar at all
+  times. The combat-only player fields, the enemies, piles and turn are zero,
+  and the choice block holds the run's card screens (O3). This is why the run
+  scalars need no HP, gold or potion fields.
+- **(b) The whole prefix is zero outside a fight**, and the run scalars repeat
+  HP, Max HP, gold and the belt. This duplicates them in a fight.
+
+**Ruled (a)** (Rob, 2026-11-28).
+
+**O2. Relic counters, and relics used up.** The counter plane is "the number
+on the icon, 0 where none". Lizard Tail, Matryoshka, N'loth's Hungry Face and
+Neow's Lament grey out when spent (counter −2), and show no number then.
+
+- **(a) −1 in the counter plane for a spent relic.** Recommended. An icon
+  shows a number or is grey, never both, so one float per relic is lossless.
+- **(b) A third 140-wide plane, "used up".** +140 floats.
+
+**Ruled (a).**
+
+**O3. The run's card screens (a card reward, a deck grid, Smith and the other
+service grids).**
+
+- **(a) Reuse the combat choice block.** Recommended.
+  - The header's kind gets the run's screens: card reward, and each grid
+    purpose (bottle, remove, transform, transform-and-upgrade for Astrolabe,
+    upgrade, offer, store, duplicate).
+  - `is_optional` marks a reward or a grid that can be cancelled, and
+    `picks_left` with the staged plane covers Neow's and Astrolabe's
+    multi-pick grids.
+  - "Choose a card from a list" then has one encoding in and out of a fight.
+    §5.2's block 18 is dropped, since the kind says what the grid is for.
+- **(b) §5.2's plan:** mark offered cards in block 19 at `cost + 1`, and say
+  why in block 18. It has no staged picks and no "may stop" flag, so it would
+  need more blocks for the multi-pick grids.
+
+**Ruled (a).**
+
+**O4. Queued card rewards.** At most 4 wait behind the one on screen: Orrery
+rolls 5, and Prayer Wheel's second makes 1.
+
+- **(a) 4 slots × a 270 multi-hot, in roll order.** Recommended. Each reward
+  stays its own group, which matters because one card is taken per reward.
+  1,080 floats, nearly all zero; size is the price of parity (§1).
+- **(b) One 270 count over all of them.** 270 floats, but it loses which cards
+  come together.
+
+**Rob asked whether 4 × 270 is needed, or rewards shown one at a time.**
+
+- **Showing one at a time hides rewards a human sees.** StS lists every reward
+  on one screen (the 2026-11-25 ruling). It also matters for the decision: with
+  Orrery's five, whether to take a card from this reward depends on what the
+  later ones offer.
+- **(c) Counter-proposal: the choice block's own slot format.** Recommended
+  over (a).
+  - 4 rewards × up to 4 cards × 4 floats (occupied, card id, damage, cost
+    column) = **64 floats**.
+  - A reward holds at most 4 cards: 3, plus Question Card's one.
+  - It keeps each reward a group, and it is the encoding the reward on screen
+    already has under O3, so the agent reads every card offer one way.
+  - Out of a fight the damage and cost are the card's printed ones.
+
+**Waiting on Rob: (c) or (a).**
+
+**O5. The shop's sale tag.** One shelf card is on sale. `ShopItem` already
+keeps the tag as state, because a player sees it and it cannot be inferred
+from the price.
+
+- **(a) Observe it: a 270 one-hot of the sale card.** Recommended under §1.
+- **(b) Leave it out.** The price already says what the sale does to the
+  decision. −270 floats.
+
+**Ruled (b)** (Rob, 2026-11-28). The tag is visible but tells a player nothing
+the price does not: it says the price was halved, and a card's rarity is fixed
+by its id. **This is the observation's one deliberate omission of something a
+human sees** (observation-space.md §1).
+
+**O6. Event options on screen.** Nothing observes which options an event is
+showing, and the mask is not an observation: the value head never sees it
+(§5.9). Which options a screen shows follows from rules the agent would
+otherwise have to work out:
+
+- Wing Statue offers Destroy only with a 10-damage attack in the deck.
+- We Meet Again offers each gift only if it rolled one on entry.
+- Golden Idol replaces its first screen with the trap's three options.
+
+- **(a) A 56 multi-hot of the options on screen.** Recommended.
+- **(b) Nothing.**
+
+**Ruled (a).**
+
+**O7. #29 and #43**, the two open gaps in the combat observation: per-copy
+costs in the draw, discard and exhaust piles, and cards waiting in the card
+queue during a choice.
+
+- **(a) Keep them as their own tasks**, decided separately. Recommended. They
+  change `CombatEnv` for its own reasons, and #29's cost depends on a
+  representation question that is not the run's.
+- **(b) Fold them into step 2.**
+
+**Ruled (a).** #29 and #43 stay open tasks of their own.
+
+**O8. Raw or normalized values.** `CombatEnv` emits raw values (ROB-40, as
+v1.0.0 shipped). v2-spec §5.4, ratified later, says each block is normalized by
+a fixed constant published beside the offsets, and §10.3 treats raw as an
+optional mode.
+
+- **(a) Raw values in the buffer, with the fixed constants published beside
+  the offsets.** Recommended. `CombatEnv` and the run obs then agree, and a
+  wrapper or the researcher applies the constants (principle 3).
+- **(b) Normalize in C++** for the run obs, and add a raw mode later.
+- **(c) Normalize both**, which changes `CombatEnv`'s values.
+
+**Ruled (a).**
+
+### 4.4 Tests (planned)
+
+- **Each block's offset:** `static_assert`ed against its writer, as
+  `kTurnObsIndex` is (§5.4).
+- **Construct-and-check per block:** a built state, then the floats expected.
+  For example, a shop with two copies of one card shows the cheaper price, and
+  a spent Lizard Tail reads −1.
+- **The prefix:** in a fight, the run obs's first 4,391 floats equal
+  `CombatEnv`'s for the same state.
+- **Fuzz:** every step of the step-1 fuzz runs writes an observation that is
+  finite, and the same seed and actions give the same observation.
+- **Parity:** a `?` node reads `Unknown` after generation, and the draw pile's
+  order does not change the observation.
+
+### 4.5 What a relic's icon shows (block 9, O2)
+
+The counter plane holds what the icon shows (`relic_icon`, `relic.h`):
+
+- the number drawn on it;
+- −1 while it is greyed out;
+- 0 when it shows neither.
+
+StS draws `counter` when it is above −1 and greys the icon through
+`grayscale` (`usedUp()` sets both). The engine's `HeldRelic::counter` is its
+own bookkeeping, and is not always the number drawn.
+
+**Source.** All 188 decompiled relic classes were fetched and read for
+`counter`, `grayscale` and `usedUp()`; code search had found only 30 of them.
+32 classes use one of the three. Circlet and Inserter are not among the 140,
+and `NlothsMask` is N'loth's Hungry Face, which leaves 30:
+
+| kind | relics | the icon |
+|---|---|---|
+| charges, then spent | Matryoshka, N'loth's Hungry Face, Neow's Lament, Wing Boots, Lizard Tail, Maw Bank | the number, then grey at −2 |
+| | Omamori | the number, then grey at 0 (`setCounter(0)` is its `usedUp()`) |
+| run-long counters | Girya, Happy Flower, Incense Burner, Ink Bottle, Nunchaku, Pen Nib, Sundial, Tiny Chest | the number, in and out of fights |
+| | Du-Vu Doll | the master deck's curses (the engine keeps no counter) |
+| per-fight counters | Kunai, Shuriken, Ornamental Fan, Letter Opener, Pocketwatch, Velvet Choker | the number in a fight; nothing outside one (`onVictory` sets −1) |
+| | Stone Calendar, Horn Cleat, Captain's Wheel | the turn count from 1 in a fight, grey once it fires (after turn 7, from turn 2, from turn 3); nothing outside |
+| grey for the room | Anchor, Fossilized Helix | grey from the fight until the next room (`justEnteredRoom`) |
+| | Centennial Puzzle | grey from when it draws until the next room |
+| a glow | Ancient Tea Set | no number; 1 while armed, when it glows |
+
+Every other relic shows 0.
+
+**Where the engine's counter is not the icon:**
+
+- Captain's Wheel and Horn Cleat count down (`3 − turn`, `2 − turn`).
+- The per-fight counters keep their last value after a fight.
+- Omamori's 0 means spent.
+- Stone Calendar and Du-Vu Doll keep no counter.
+- Ancient Tea Set's 1 is a flag.
+
+Each case is tested against the engine's value, not against StS's
+(`tests/test_relic_obs.cc`).
+
+**Context.** `relic_icon` needs four things beyond the relic: whether a fight
+is on, the turn, the master deck's curses, and whether a fight has happened in
+this room. `CombatEnv` sets them from its fight: always in one, with the
+curses counted over the four piles, where every master-deck card is during an
+Act 1 fight. The run observation sets them from the run, which needs one new
+field: a fight has happened in this room. `enter_room` clears it.
+

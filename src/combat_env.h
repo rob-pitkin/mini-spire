@@ -187,7 +187,15 @@ class CombatEnv {
   static constexpr int kPotionObsSize = kNumPotions + 1;
   static constexpr int kPotionObsIndex = kTurnObsIndex + 1 + kChoiceObsSize;
 
-  static constexpr int kObsSize = kPotionObsIndex + kPotionObsSize;
+  // Relic blocks (v2-spec §5.2 blocks 8 and 9, run-env.md §4), appended after
+  // the potions so every earlier index keeps its position: which relics are
+  // held, one float per RelicId, then what each icon shows (relic_icon: its
+  // number, -1 greyed out, 0 nothing). They are in this prefix, which the run
+  // observation shares, because a fight shows them (Rob, 2026-09-14).
+  static constexpr int kRelicObsIndex = kPotionObsIndex + kPotionObsSize;
+  static constexpr int kRelicObsSize = 2 * kNumRelics;
+
+  static constexpr int kObsSize = kRelicObsIndex + kRelicObsSize;
 
   // Action space: the v2 layout (v2-spec.md §6). The layout constants and the
   // encode_action / decode_action pair live in turn_loop.h, so the env and the
@@ -230,6 +238,15 @@ class CombatEnv {
 
   // Zero-copy buffer accessors for the pybind11 layer.
   const std::array<float, kObsSize>& obs() const { return obs_buffer_; }
+
+  // The observation of `state`, written into out[0, kObsSize). The run
+  // observation's prefix is this, written from the run's fight
+  // (run-env.md §4).
+  static void write_obs(const CombatState& state, float* out);
+  // The two relic blocks alone, at kRelicObsIndex: out of combat the run
+  // observation writes them from the run's relics.
+  static void write_relic_obs(const std::vector<HeldRelic>& relics,
+                              const RelicIconContext& context, float* out);
   const std::vector<uint8_t>& action_mask() const { return mask_buffer_; }
 
   // Deep-copy clone for MCTS. Compiler-generated copy is correct: CombatState

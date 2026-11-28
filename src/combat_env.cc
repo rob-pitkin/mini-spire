@@ -186,14 +186,15 @@ void CombatEnv::step(int action) {
   compute_mask();
 }
 
-void CombatEnv::compute_obs() {
+void CombatEnv::compute_obs() { write_obs(state_, obs_buffer_.data()); }
+
+void CombatEnv::write_obs(const CombatState& state, float* o) {
   // Layout per ROB-40 + ROB-59 (multi-enemy). All values are raw — downstream
   // consumers can normalize. Section offsets are derived from constants so the
   // layout has no hand-maintained magic numbers (the off-by-one risk).
-  std::array<float, kObsSize>& o = obs_buffer_;
-  std::fill(o.begin(), o.end(), 0.0f);
+  std::fill(o, o + kObsSize, 0.0f);
 
-  const Character& c = state_.character;
+  const Character& c = state.character;
 
   // --- Player (slots 0..6) ---
   o[0] = static_cast<float>(c.hp);
@@ -209,7 +210,7 @@ void CombatEnv::compute_obs() {
   // Normality's "you have played N cards this turn" (curse-effects.md §3.7).
   o[kCardsPlayedSlot] = static_cast<float>(c.cards_played_this_turn);
   // The top bar's gold, which a Looter takes from during the fight.
-  o[kGoldSlot] = static_cast<float>(state_.gold);
+  o[kGoldSlot] = static_cast<float>(state.gold);
 
   // --- Player status = [debuffs then powers] ---
   constexpr int kStatusBase = CombatEnv::kPlayerBaseSize;
@@ -230,8 +231,8 @@ void CombatEnv::compute_obs() {
   constexpr int kIntentOff = kStatusOff + CombatEnv::kEnemyStatusSize;
   for (std::size_t slot = 0; slot < kMaxEnemies; ++slot) {
     const int base = kEnemyBase + static_cast<int>(slot) * kEnemyObsStride;
-    if (slot >= state_.enemies.size()) continue;  // empty slot: leave zeros
-    const Enemy& e = state_.enemies[slot];
+    if (slot >= state.enemies.size()) continue;  // empty slot: leave zeros
+    const Enemy& e = state.enemies[slot];
     if (e.hp <= 0) continue;  // dead: leave zeros (is_alive stays 0)
 
     o[base + 0] = 1.0f;  // is_alive
@@ -259,7 +260,7 @@ void CombatEnv::compute_obs() {
             is_attacking ? static_cast<float>(compute_attack_damage(
                                m.damage, e.powers, e.debuffs, c.debuffs,
                                /*strength_mult=*/1,
-                               player_vulnerable_multiplier(state_)))
+                               player_vulnerable_multiplier(state)))
                          : 0.0f;
         o[base + kIntentOff + 2] = m.block > 0 ? 1.0f : 0.0f;
 
@@ -322,20 +323,20 @@ void CombatEnv::compute_obs() {
     const int base = kPileBase + plane * kStride;
     for (const Card& c : pile) o[base + static_cast<int>(c.card_id)] += 1.0f;
   };
-  count_pile(state_.current_hand, 0);
-  count_pile(state_.draw_pile, 1);
-  count_pile(state_.discard_pile, 2);
-  count_pile(state_.exhaust_pile, 3);
+  count_pile(state.current_hand, 0);
+  count_pile(state.draw_pile, 1);
+  count_pile(state.discard_pile, 2);
+  count_pile(state.exhaust_pile, 3);
   // The cost planes are not piles: plane 4 + k counts the hand's copies of each
   // type whose EFFECTIVE cost is k — the number the player reads off that
   // card, Corruption, Confusion and every cost layer included (§6.28). Read off
   // the HAND only: a card waiting in the draw pile shows no cost to the player.
   // X-cost and unplayable cards are skipped — their cost never changes, so the
   // card type already carries it.
-  for (const Card& c : state_.current_hand) {
+  for (const Card& c : state.current_hand) {
     const CardData& data = CARD_DATABASE.at(c.card_id);
     if (data.unplayable || data.cost == kXCost) continue;
-    const int cost = instance_effective_cost(state_, c);
+    const int cost = instance_effective_cost(state, c);
     if (cost < 0 || cost > kMaxCardCost) continue;  // unreachable; pinned by test
     o[kPileBase + (4 + cost) * kStride + static_cast<int>(c.card_id)] += 1.0f;
   }
@@ -346,14 +347,14 @@ void CombatEnv::compute_obs() {
   constexpr int kTurnOff = kPileBase + kPileObsSize;
   static_assert(kTurnOff == CombatEnv::kTurnObsIndex,
                 "turn float is not where kTurnObsIndex says it is");
-  o[kTurnOff] = static_cast<float>(state_.turn_number);
+  o[kTurnOff] = static_cast<float>(state.turn_number);
 
   // --- Choice block (Stage 4c) ---
   // Header, then one descriptor per option slot. Written every step (zeroed by
   // the fill above when no choice pends), so the agent can always tell whether
   // a menu is open — the NLE failure mode this block exists to prevent.
   constexpr int kChoiceBase = kTurnOff + 1;
-  const PendingChoice& pc = state_.pending_choice;
+  const PendingChoice& pc = state.pending_choice;
   if (pc.active()) {
     o[kChoiceBase + 0] = 1.0f;
     o[kChoiceBase + 1] = static_cast<float>(static_cast<int>(pc.kind));
@@ -379,9 +380,9 @@ void CombatEnv::compute_obs() {
       // Rampages at different bonuses are distinguishable in the obs and not
       // just in the mask. (v2's shop reuses this float for gold cost.)
       o[base + 2] =
-          static_cast<float>(instance_card_damage(state_, pc.options[i]));
+          static_cast<float>(instance_card_damage(state, pc.options[i]));
       // The cost column this option's action names (§6.5).
-      o[base + 3] = static_cast<float>(cost_column(state_, pc.options[i]));
+      o[base + 3] = static_cast<float>(cost_column(state, pc.options[i]));
     }
     // Staged picks (S6, #33): the cards a human sees as already selected. A
     // hand pick has left the hand plane; a discard pick (Liquid Memories) is
@@ -397,11 +398,42 @@ void CombatEnv::compute_obs() {
   // the choice block — the fill above zeroes it first.
   static_assert(kChoiceBase + kChoiceObsSize == CombatEnv::kPotionObsIndex,
                 "potion block is not where kPotionObsIndex says it is");
-  for (PotionId p : state_.potions) {
+  for (PotionId p : state.potions) {
     o[CombatEnv::kPotionObsIndex + static_cast<int>(p)] += 1.0f;
   }
   o[CombatEnv::kPotionObsIndex + kNumPotions] =
-      static_cast<float>(state_.potion_slots);
+      static_cast<float>(state.potion_slots);
+
+  // --- Relic blocks (run-env.md §4) ---
+  static_assert(CombatEnv::kPotionObsIndex + kPotionObsSize ==
+                    CombatEnv::kRelicObsIndex,
+                "relic blocks are not where kRelicObsIndex says they are");
+  RelicIconContext context;
+  context.in_combat = true;
+  context.turn_number = state.turn_number;
+  context.fought_in_this_room = true;
+  // Du-Vu Doll counts the master deck's curses. In a fight every master-deck
+  // card is in one of these piles, and an Act 1 fight creates no curse.
+  for (const std::vector<Card>* pile :
+       {&state.current_hand, &state.draw_pile, &state.discard_pile,
+        &state.exhaust_pile}) {
+    for (const Card& card : *pile) {
+      if (CARD_DATABASE.at(card.card_id).type == CardType::Curse) {
+        ++context.curses_in_deck;
+      }
+    }
+  }
+  write_relic_obs(state.relics, context, o);
+}
+
+void CombatEnv::write_relic_obs(const std::vector<HeldRelic>& relics,
+                                const RelicIconContext& context, float* o) {
+  for (const HeldRelic& relic : relics) {
+    const int id = static_cast<int>(relic.id);
+    o[kRelicObsIndex + id] = 1.0f;
+    o[kRelicObsIndex + kNumRelics + id] =
+        static_cast<float>(relic_icon(relic, context));
+  }
 }
 
 void CombatEnv::compute_mask() {

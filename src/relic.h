@@ -123,6 +123,25 @@ struct HeldRelic {
   int counter = 0;
 };
 
+// What a relic's icon shows, for the observation (v2-spec §5.2 block 9,
+// run-env.md O2): the number drawn on it, -1 while it is greyed out, 0 when it
+// shows neither. StS draws `counter` when it is above -1, and greys the icon
+// through `grayscale`. `counter` above is the engine's bookkeeping, which is
+// not always the number drawn, so this reads it per relic: run-env.md §4.5
+// lists the 30 relics whose icon shows anything, from their decompiled
+// classes. Every other relic shows nothing.
+struct RelicIconContext {
+  bool in_combat = false;
+  int turn_number = 0;
+  // Du-Vu Doll's number: the curses in the master deck.
+  int curses_in_deck = 0;
+  // A fight has happened in the room the player is in. Anchor, Fossilized
+  // Helix and Centennial Puzzle stay grey from their fight until the next room
+  // is entered (justEnteredRoom clears grayscale).
+  bool fought_in_this_room = false;
+};
+int relic_icon(const HeldRelic& relic, const RelicIconContext& context);
+
 // Thresholds for the counter relics. They live here rather than in run_state.h
 // because the counters are read inside COMBAT (action.cc), which does not see
 // the run layer — and a relic's own threshold belongs with the relic anyway.

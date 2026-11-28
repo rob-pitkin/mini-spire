@@ -213,4 +213,73 @@ const std::vector<RelicId>& relic_pool(RelicTier tier) {
   return common;
 }
 
+int relic_icon(const HeldRelic& relic, const RelicIconContext& c) {
+  constexpr int kGrey = -1;
+  const int count = relic.counter > 0 ? relic.counter : 0;
+  switch (relic.id) {
+    // Charges, then setCounter(-2), which calls usedUp() and greys the icon.
+    case RelicId::Matryoshka:
+    case RelicId::NlothsHungryFace:
+    case RelicId::NeowsLament:
+    case RelicId::WingBoots:
+    case RelicId::LizardTail:
+    case RelicId::MawBank:
+      return relic.counter == -2 ? kGrey : count;
+    // Omamori.setCounter(0) is its usedUp().
+    case RelicId::Omamori:
+      return relic.counter > 0 ? relic.counter : kGrey;
+
+    // Run-long counters, drawn in and out of fights.
+    case RelicId::Girya:
+    case RelicId::HappyFlower:
+    case RelicId::IncenseBurner:
+    case RelicId::InkBottle:
+    case RelicId::Nunchaku:
+    case RelicId::PenNib:
+    case RelicId::Sundial:
+    case RelicId::TinyChest:
+      return count;
+    // Set from the master deck's curses (onEquip, onMasterDeckChange).
+    case RelicId::DuVuDoll:
+      return c.curses_in_deck;
+    // No number: armed (counter -2 in StS) the relic glows, which a player
+    // sees. The engine's flag is 1 armed, 0 idle.
+    case RelicId::AncientTeaSet:
+      return relic.counter > 0 ? 1 : 0;
+
+    // Counted within a fight; onVictory sets -1, so nothing shows outside one.
+    case RelicId::Kunai:
+    case RelicId::Shuriken:
+    case RelicId::OrnamentalFan:
+    case RelicId::LetterOpener:
+    case RelicId::Pocketwatch:
+    case RelicId::VelvetChoker:
+      return c.in_combat ? count : 0;
+    // A turn count up from 1, grey once it fires: Stone Calendar at the end of
+    // turn 7, Horn Cleat at the start of turn 2, Captain's Wheel of turn 3. The
+    // engine keys the last two on turn_number, so their counters are not this.
+    case RelicId::StoneCalendar:
+      if (!c.in_combat) return 0;
+      return c.turn_number <= 7 ? c.turn_number : kGrey;
+    case RelicId::HornCleat:
+      if (!c.in_combat) return 0;
+      return c.turn_number < 2 ? c.turn_number : kGrey;
+    case RelicId::CaptainsWheel:
+      if (!c.in_combat) return 0;
+      return c.turn_number < 3 ? c.turn_number : kGrey;
+
+    // Grey from the fight until the next room: Anchor and Fossilized Helix
+    // from battle start, Centennial Puzzle once it has drawn (its counter is
+    // the engine's per-fight latch).
+    case RelicId::Anchor:
+    case RelicId::FossilizedHelix:
+      return c.fought_in_this_room ? kGrey : 0;
+    case RelicId::CentennialPuzzle:
+      return c.fought_in_this_room && relic.counter == 1 ? kGrey : 0;
+
+    default:
+      return 0;
+  }
+}
+
 }  // namespace minispire

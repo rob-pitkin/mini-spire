@@ -121,6 +121,8 @@ def test_obs_size_matches_its_component_blocks():
     # A count per potion, then the belt's slot capacity
     # (docs/design/potion-effects.md §3.2).
     potions = 33 + 1
+    # Which relics are held, then what each icon shows (run-env.md §4).
+    relics = 2 * 140
     expected = (
         env_cls.PLAYER_OBS_SIZE
         + env_cls.MAX_ENEMIES * env_cls.ENEMY_OBS_STRIDE
@@ -128,7 +130,10 @@ def test_obs_size_matches_its_component_blocks():
         + 1  # turn number
         + choice
         + potions
+        + relics
     )
     assert expected == env_cls.OBS_SIZE
     assert env_cls.POTION_OBS_SIZE == potions
-    assert env_cls.POTION_OBS_INDEX == env_cls.OBS_SIZE - potions
+    assert env_cls.RELIC_OBS_SIZE == relics
+    assert env_cls.RELIC_OBS_INDEX == env_cls.OBS_SIZE - relics
+    assert env_cls.POTION_OBS_INDEX == env_cls.RELIC_OBS_INDEX - potions

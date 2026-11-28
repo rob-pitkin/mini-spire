@@ -731,6 +731,8 @@ PYBIND11_MODULE(_core, m) {
       // the slot capacity, after the choice block.
       .def_readonly_static("POTION_OBS_INDEX", &CombatEnv::kPotionObsIndex)
       .def_readonly_static("POTION_OBS_SIZE", &CombatEnv::kPotionObsSize)
+      .def_readonly_static("RELIC_OBS_INDEX", &CombatEnv::kRelicObsIndex)
+      .def_readonly_static("RELIC_OBS_SIZE", &CombatEnv::kRelicObsSize)
       .def(
           "reset",
           [](CombatEnv& self, uint32_t seed) {

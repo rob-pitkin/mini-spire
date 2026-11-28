@@ -200,8 +200,10 @@ TEST(CombatEnv, ObsBufferIsKObsSize) {
   const int expected = CombatEnv::kPlayerObsSize +
                        minispire::kMaxEnemies * CombatEnv::kEnemyObsStride +
                        CombatEnv::kPileObsSize + 1 + CombatEnv::kChoiceObsSize +
-                       CombatEnv::kPotionObsSize;
+                       CombatEnv::kPotionObsSize + CombatEnv::kRelicObsSize;
   EXPECT_EQ(env.obs().size(), static_cast<std::size_t>(expected));
+  // The relic blocks made it 4,391 (run-env.md §4); 4,111 before.
+  EXPECT_EQ(CombatEnv::kObsSize, 4391);
 }
 
 TEST(CombatEnv, ActionMaskIsKNumActions) {
