@@ -2,8 +2,8 @@
 
 Status: **step 1 agreed and built (Rob, 2026-11-28: R1–R4, §2.6; 34fda09).**
 Step 2 (§4) ruled 2026-11-28 (O1–O8, O4 as (c)) and built (§4.6; 6a14db4,
-f05bd9f). Step 3 ruled 2026-11-28 (S1–S5 as recommended) and built (§5.2). Step 4 is
-outlined in §3.
+f05bd9f). Step 3 ruled 2026-11-28 (S1–S5 as recommended) and built (§5.2; 3e1d4fc).
+Step 4 ruled 2026-11-28 (N1–N4 as recommended) and built (§6.4).
 
 Rob placed this before bosses (#8) on 2026-11-28. v2-spec §5–8 and
 `run-reward.md` design most of it. What does not exist is any code that lets an
@@ -741,4 +741,193 @@ the cap. The turtle shows that a defensive policy can drag one fight past
 the cap but only by about 1.2×. **For Rob:** 10,000 holds for everything
 measured, but a trained defensive policy is the case to watch. Truncations are
 counted, so one would show up.
+
+## 6. Step 4: the Python surface
+
+### 6.1 Why the observation needs scaling at all
+
+Rob asked (2026-11-28) for this to be set out again before any constants are
+chosen.
+
+**The problem.** The buffer is raw (ROB-40; O8). Floats of very different
+sizes sit side by side:
+
+- one-hots and flags are 0 or 1;
+- HP is around 80, block can reach 50, and gold can approach 1,000;
+- shop prices run to about 300;
+- the choice block's card ids are ordinals up to 270.
+
+A network's first layer multiplies each float by a weight and sums them. With
+raw inputs, the big floats dominate both that sum and the gradients:
+
+- the network treats a 1-gold change as weighing about as much as a whole
+  one-hot;
+- one learning rate cannot suit a float on the scale of 1,000 and another on
+  the scale of 1 at once;
+- standard weight initialisation assumes inputs of about unit size.
+
+Training is then slower and less stable, or fails. v2-spec §5.5 calls this
+the scale mismatch. It is the one real cost of count vectors beside large
+scalars.
+
+**The two ways to scale, and why fixed constants:**
+
+- **Running statistics**, which is what SB3's `VecNormalize` does to
+  observations: it subtracts a running mean and divides by a running standard
+  deviation. It adapts, but the same state then gives a different observation
+  depending on how long training has run, and it differs between runs and
+  between algorithms. That breaks the like-for-like comparison M3 exists for,
+  and a saved policy needs its statistics saved alongside it.
+- **A fixed constant per float**: divide HP by 100, gold by 1,000, and so on.
+  The same state always gives the same observation, and the constants are
+  published, so anyone can check them (v2-spec §5.4, §10.4).
+
+**The trap to avoid: never divide by a value that varies.** run-reward.md
+records the bug: HP divided by the *current* Max HP made gaining Max HP lower
+the value. The same mistake in the observation would make "50 HP" read
+differently depending on Max HP. That is why the constants are fixed and not
+per-state.
+
+**What O8 already settled:** the C++ buffer stays raw, the constants are
+published beside the offsets, and the choice to apply them is left to the
+user (principle 3: the environment takes no position on the algorithm). Open
+now: what each constant is (N1), and whether the Python wrapper applies them by
+default (N2).
+
+### 6.2 The surface
+
+The pattern is `CombatEnv`'s:
+
+- **`_core.RunEnv`:**
+  - `reset(seed) → (obs, info)` and
+    `step(action) → (obs, reward, terminated, truncated, info)`;
+  - `action_mask()`, `obs()` and `clone()`;
+  - the zero-copy views `CombatEnv`'s bindings already use;
+  - the reward parameters as constructor arguments (`floor_reward_coeff`,
+    `hp_reward_coeff`, `gamma`, `win_reward`, `loss_reward`, `step_cap`);
+  - every `RunObs` offset and size, published as a constant.
+- **`info`** on every reset and step: `raw_reward`, `phase`, `floor`,
+  `outcome`, `steps` and `truncations`. Every evaluation reads `raw_reward`
+  (run-reward.md §5).
+- **`minispire.MinispireRunEnv`**, a `gym.Env` registered as
+  `MinispireRun-v0`:
+  - `Box(-inf, inf, (6761,))` observations, `Discrete(8661)` actions;
+  - `action_masks()` for MaskablePPO;
+  - an unseeded `reset()` draws its seed from `np_random`, as `MinispireEnv`
+    does.
+- **`MinispireEnv` (one fight, v1.0.0) is unchanged**, apart from N2.
+
+### 6.3 Questions for Rob
+
+**N1. The constants.**
+
+- **The rule (recommended):** divide each float by a round number near its
+  Act 1 maximum, so typical values fall within about [0, 1]. Nothing is
+  clipped, so a rare larger value is still seen. One-hots and flags keep 1.
+  Ordinal ids divide by their vocabulary.
+- **Proposed:**
+
+| floats | constant |
+|---|---|
+| HP, Max HP | 100 |
+| block (player and enemy) | 100 |
+| energy, energy per turn | 10 |
+| the three per-fight counters (HP losses, Combust casts, cards played) | 10 |
+| gold | 1,000 |
+| status stacks (player and enemy) | 10 |
+| enemy HP | 250 (the largest Act 1 boss) |
+| intent damage | 50 |
+| pile and cost-plane counts, master-deck counts | 10 |
+| turn | 20 |
+| choice header kind | 23 (14 combat kinds + 9 run kinds) |
+| choice header source pile | 5 |
+| card ids (choice, queued rewards) | 270, so "no card" (270) reads 1.0 |
+| copies, picks left, staged counts | 5 |
+| slot damage | 50 |
+| slot cost column | 4 |
+| potion counts, belt slots | 5 |
+| relic icon numbers | 10 (Pen Nib, Nunchaku and Ink Bottle reach 9) |
+| floor | 15 |
+| removal price | 200 |
+| event HP amounts | 100 |
+| event gold | 100 |
+| Dead Adventurer's searches | 3 |
+| Scrap Ooze's damage | 10 |
+| Scrap Ooze's chance | 100 |
+| shop prices (+1) | 300 |
+| potion rewards waiting | 5 |
+| every one-hot, multi-hot and flag (phase, kinds, map, event, relics held, Neow, chest, …) | 1 |
+
+- **The one judgment call is the ordinal ids.** Divided by 270, a card id
+  becomes a number in [0, 1] whose size means nothing: card 137 is not "half"
+  card 270. That is equally true raw. A researcher who wants card embeddings
+  reads the raw ids (N2's raw mode) and looks them up; the scaled form is only
+  so that a plain MLP is not handed values near 270.
+
+**N2. Who applies them.**
+
+- **(a) `MinispireRunEnv(normalize=True)` by default**, dividing by the
+  published constants. `normalize=False` gives the raw buffer, which is
+  §10.3's raw mode. Recommended: the run env is new, and a default that
+  trains sensibly with SB3 out of the box matters more there.
+  `MinispireEnv` gains the same option with default `False`, so v1.0.0's
+  behaviour is unchanged.
+- **(b) Raw by default in both**, with the constants published only.
+
+**Ruled (a).**
+
+**N3. Logging truncations.**
+
+- **(a) `warnings.warn` on every truncation**, plus `info["truncated_by_cap"]`.
+  Recommended. v2-spec §12 calls a truncation a bug report, so it should be
+  hard to miss.
+- **(b) Only the info key and the count.**
+
+**Ruled (a).**
+
+**N4. The layout version (v2-spec §10.4).**
+
+- **(a) Publish `LAYOUT_VERSION`**, start it at 1, and report it in `info` at
+  reset. A test pins a digest of every observation and action offset and size,
+  so changing the layout without bumping the version fails a test.
+  Recommended.
+- **(b) The package version only.**
+
+**Ruled (a).** N1's rule and table were also ruled as recommended.
+
+### 6.4 As built (step 4, 2026-11-28)
+
+**What was built:**
+
+- **C++:**
+  - `CombatEnv::obs_scale()` and `RunObs::scale()` give N1's per-float
+    constants. The prefix's are `CombatEnv`'s, and bottled copies keep 1, as a
+    flag would.
+  - `kLayoutVersion = 1` (`run_obs.h`).
+- **Bindings:**
+  - `_core.RunEnv`: `reset`, `step`, `action_mask`, `obs`, `clone`, the reward
+    parameters, every run-only offset, and the zero-copy views.
+  - `_core.Phase`, `combat_obs_scale()`, `run_obs_scale()`, `LAYOUT_VERSION`.
+  - `CombatEnv.GOLD_SLOT`, newly published so a test does not re-derive it.
+- **Python:**
+  - `minispire.MinispireRunEnv`, registered as `MinispireRun-v0`, and
+    `RunTruncatedWarning`.
+  - `MinispireEnv(normalize=False)`. The TUI's renderer still reads the raw
+    observation.
+
+**Tests:**
+
+- `tests/test_layout.cc`: 3 tests. The version is pinned to an FNV-1a digest
+  of every action block and observation offset and size, so a layout change
+  fails until both are re-pinned together.
+- `python/tests/test_run_env.py`: 11 tests.
+- Gymnasium's `check_env` is not run, as for `MinispireEnv`: it steps with
+  unmasked random actions, which a masked env refuses (`test_env.py`).
+
+**Mutation check:** 8 mutations, all caught: 3 in the C++ scales and 5 in the
+Python wrappers (scratchpad `sts22/mut9d.py`, session 68fe42ba). The first
+run reported all five Python mutations missed. That was the harness: the C++
+mutations had touched `src/`, so the stale-extension guard (#13) stopped
+pytest before any test ran, which is the guard working. The extension was
+rebuilt and the Python mutations re-run.
 

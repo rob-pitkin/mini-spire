@@ -13,6 +13,8 @@
 #include "combat_env.h"
 #include "combat_state.h"
 #include "enemy.h"  // make_jaw_worm, for the two-enemy fixture
+#include "run_env.h"
+#include "run_obs.h"
 #include "status_effect.h"
 #include "turn_loop.h"
 
@@ -55,6 +57,40 @@ py::dict make_info(CombatEnv& self) {
       c.max_hp > 0 ? static_cast<float>(c.hp) / static_cast<float>(c.max_hp)
                    : 0.0f;
   return info;
+}
+
+// The run env's zero-copy views, as obs_view and mask_view above.
+py::array_t<float> run_obs_view(RunEnv& self) {
+  return py::array_t<float>(
+      {RunEnv::kObsSize}, {static_cast<py::ssize_t>(sizeof(float))},
+      self.obs().data(), py::cast(&self, py::return_value_policy::reference));
+}
+
+py::array_t<bool> run_mask_view(RunEnv& self) {
+  return py::array_t<bool>(
+      {RunEnv::kNumActions}, {static_cast<py::ssize_t>(sizeof(uint8_t))},
+      reinterpret_cast<const bool*>(self.action_mask().data()),
+      py::cast(&self, py::return_value_policy::reference));
+}
+
+// The run's info dict, the same keys after reset and step (run-env.md §6.2).
+// raw_reward is the unshaped reward every evaluation uses (run-reward.md §5).
+py::dict make_run_info(RunEnv& self) {
+  py::dict info;
+  info["raw_reward"] = self.raw_reward();
+  info["phase"] = self.state().phase;
+  info["floor"] = self.state().floor;
+  info["outcome"] = self.state().outcome;
+  info["steps"] = self.steps();
+  info["truncations"] = self.truncations();
+  info["truncated_by_cap"] = self.truncated();
+  info["layout_version"] = kLayoutVersion;
+  return info;
+}
+
+template <std::size_t N>
+py::array_t<float> to_numpy(const std::array<float, N>& values) {
+  return py::array_t<float>(static_cast<py::ssize_t>(N), values.data());  // a copy
 }
 
 }  // namespace
@@ -731,6 +767,7 @@ PYBIND11_MODULE(_core, m) {
       // the slot capacity, after the choice block.
       .def_readonly_static("POTION_OBS_INDEX", &CombatEnv::kPotionObsIndex)
       .def_readonly_static("POTION_OBS_SIZE", &CombatEnv::kPotionObsSize)
+      .def_readonly_static("GOLD_SLOT", &CombatEnv::kGoldSlot)
       .def_readonly_static("RELIC_OBS_INDEX", &CombatEnv::kRelicObsIndex)
       .def_readonly_static("RELIC_OBS_SIZE", &CombatEnv::kRelicObsSize)
       .def(
@@ -790,4 +827,102 @@ PYBIND11_MODULE(_core, m) {
       .def_property_readonly("reward", &CombatEnv::reward)
       .def_property_readonly("terminated", &CombatEnv::terminated)
       .def_property_readonly("truncated", &CombatEnv::truncated);
+
+  // --- the run (docs/design/run-env.md) ---
+
+  m.attr("LAYOUT_VERSION") = kLayoutVersion;
+  m.def("combat_obs_scale", [] { return to_numpy(CombatEnv::obs_scale()); },
+        "CombatEnv's fixed per-float scales (run-env.md §6, N1): divide the "
+        "raw observation by these. A copy.");
+  m.def("run_obs_scale", [] { return to_numpy(RunObs::scale()); },
+        "RunEnv's fixed per-float scales, CombatEnv's as the prefix. A copy.");
+
+  py::enum_<Phase>(m, "Phase")
+      .value("Neow", Phase::Neow)
+      .value("Map", Phase::Map)
+      .value("Combat", Phase::Combat)
+      .value("Reward", Phase::Reward)
+      .value("Shop", Phase::Shop)
+      .value("Rest", Phase::Rest)
+      .value("Event", Phase::Event)
+      .value("Treasure", Phase::Treasure);
+
+  py::class_<RunEnv>(m, "RunEnv")
+      .def(py::init([](float floor_reward_coeff, float hp_reward_coeff,
+                       float gamma, float win_reward, float loss_reward,
+                       int step_cap) {
+             RunRewardConfig reward;
+             reward.floor_coeff = floor_reward_coeff;
+             reward.hp_coeff = hp_reward_coeff;
+             reward.gamma = gamma;
+             reward.win_reward = win_reward;
+             reward.loss_reward = loss_reward;
+             return RunEnv(reward, step_cap);
+           }),
+           py::arg("floor_reward_coeff") = RunRewardConfig{}.floor_coeff,
+           py::arg("hp_reward_coeff") = RunRewardConfig{}.hp_coeff,
+           py::arg("gamma") = RunRewardConfig{}.gamma,
+           py::arg("win_reward") = RunRewardConfig{}.win_reward,
+           py::arg("loss_reward") = RunRewardConfig{}.loss_reward,
+           py::arg("step_cap") = RunEnv::kDefaultStepCap,
+           "A run as one episode (run-env.md §5). gamma must equal the "
+           "learner's (run-reward.md §5).")
+      .def_readonly_static("OBS_SIZE", &RunEnv::kObsSize)
+      .def_readonly_static("NUM_ACTIONS", &RunEnv::kNumActions)
+      .def_readonly_static("DEFAULT_STEP_CAP", &RunEnv::kDefaultStepCap)
+      .def_readonly_static("HP_REF", &RunEnv::kHpRef)
+      // Every run-only block's offset (run_obs.h): published so Python never
+      // re-derives one. The prefix's are CombatEnv's.
+      .def_readonly_static("PREFIX_SIZE", &RunObs::kPrefixSize)
+      .def_readonly_static("CHOICE_INDEX", &RunObs::kChoiceIndex)
+      .def_readonly_static("PHASE_INDEX", &RunObs::kPhaseIndex)
+      .def_readonly_static("SCALARS_INDEX", &RunObs::kScalarsIndex)
+      .def_readonly_static("EVENT_PARAMS_INDEX", &RunObs::kEventParamsIndex)
+      .def_readonly_static("MASTER_DECK_INDEX", &RunObs::kMasterDeckIndex)
+      .def_readonly_static("BOTTLED_INDEX", &RunObs::kBottledIndex)
+      .def_readonly_static("MAP_TYPES_INDEX", &RunObs::kMapTypesIndex)
+      .def_readonly_static("MAP_EDGES_INDEX", &RunObs::kMapEdgesIndex)
+      .def_readonly_static("MAP_VISITED_INDEX", &RunObs::kMapVisitedIndex)
+      .def_readonly_static("MAP_COLUMN_INDEX", &RunObs::kMapColumnIndex)
+      .def_readonly_static("EVENT_INDEX", &RunObs::kEventIndex)
+      .def_readonly_static("EVENT_OPTIONS_INDEX", &RunObs::kEventOptionsIndex)
+      .def_readonly_static("QUEUED_REWARDS_INDEX", &RunObs::kQueuedRewardsIndex)
+      .def_readonly_static("SHOP_CARDS_INDEX", &RunObs::kShopCardsIndex)
+      .def_readonly_static("SHOP_RELICS_INDEX", &RunObs::kShopRelicsIndex)
+      .def_readonly_static("SHOP_POTIONS_INDEX", &RunObs::kShopPotionsIndex)
+      .def_readonly_static("POTION_REWARDS_INDEX", &RunObs::kPotionRewardsIndex)
+      .def_readonly_static("NEOW_INDEX", &RunObs::kNeowIndex)
+      .def_readonly_static("CHEST_INDEX", &RunObs::kChestIndex)
+      .def(
+          "reset",
+          [](RunEnv& self, uint64_t seed) {
+            self.reset(seed);
+            return py::make_tuple(run_obs_view(self), make_run_info(self));
+          },
+          py::arg("seed"), "Start a run at Neow. Returns (obs, info).")
+      .def(
+          "step",
+          [](RunEnv& self, int action) {
+            self.step(action);
+            return py::make_tuple(run_obs_view(self), self.reward(),
+                                  self.terminated(), self.truncated(),
+                                  make_run_info(self));
+          },
+          py::arg("action"),
+          "Apply an action. Returns (obs, reward, terminated, truncated, info).")
+      .def("action_mask", &run_mask_view,
+           "Boolean mask of legal actions (length NUM_ACTIONS).")
+      .def("obs", &run_obs_view,
+           "The current observation as a zero-copy numpy view.")
+      .def("clone", &RunEnv::clone, "Deep copy of the env (for MCTS).")
+      .def_property_readonly("reward", &RunEnv::reward)
+      .def_property_readonly("raw_reward", &RunEnv::raw_reward)
+      .def_property_readonly("terminated", &RunEnv::terminated)
+      .def_property_readonly("truncated", &RunEnv::truncated)
+      .def_property_readonly("truncations", &RunEnv::truncations)
+      .def_property_readonly("steps", &RunEnv::steps)
+      .def_property_readonly("step_cap", &RunEnv::step_cap)
+      .def_property_readonly("phase", [](const RunEnv& e) { return e.state().phase; })
+      .def_property_readonly("floor", [](const RunEnv& e) { return e.state().floor; })
+      .def_property_readonly("outcome", [](const RunEnv& e) { return e.state().outcome; });
 }

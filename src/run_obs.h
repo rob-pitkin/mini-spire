@@ -9,6 +9,7 @@
 // before it, so a block that changes size cannot leave a stale offset behind
 // (v2-spec §5.4). Read these; never re-derive them.
 
+#include <array>
 #include <cstdint>
 
 #include "combat_env.h"
@@ -113,7 +114,22 @@ struct RunObs {
 
   // Writes `run`'s observation into out[0, kSize).
   static void write(const RunState& run, float* out);
+
+  // The fixed scale of each float (run-env.md §6, Rob N1): CombatEnv's for the
+  // prefix, then the run-only blocks'.
+  static std::array<float, kSize> scale();
 };
+
+inline constexpr int kNumRunScreenKinds = 9;
+static_assert(static_cast<int>(RunScreenKind::Duplicate) + 1 == kNumRunScreenKinds,
+              "kNumRunScreenKinds is out of step with RunScreenKind");
+static_assert(CombatEnv::kChoiceKindScale == kNumChoiceKinds + kNumRunScreenKinds,
+              "the choice kind's scale must cover the run's kinds");
+
+// The version of the observation and action layouts together (v2-spec §10.4,
+// Rob N4). Reported with every published result. A test pins a digest of every
+// offset and size, so the layout cannot change without this changing too.
+inline constexpr int kLayoutVersion = 1;
 
 static_assert(RunObs::kPrefixSize == 4391, "the prefix is CombatEnv's 4,391");
 static_assert(RunObs::kSize == 6761,

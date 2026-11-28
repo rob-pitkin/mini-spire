@@ -197,6 +197,17 @@ class CombatEnv {
 
   static constexpr int kObsSize = kRelicObsIndex + kRelicObsSize;
 
+  // The choice header's kind float spans the combat ChoiceKinds and the run's
+  // 9 RunScreenKinds after them (run_obs.h asserts the 9).
+  static constexpr int kChoiceKindScale = kNumChoiceKinds + 9;
+
+  // The fixed scale of each float (run-env.md §6, Rob N1): dividing the raw
+  // observation by it puts typical values in about [0, 1]. A round number
+  // near the float's Act 1 maximum, 1 for one-hots and flags, the vocabulary
+  // for an ordinal id. Fixed, never a value that varies (§6.1). The buffer
+  // itself stays raw (O8); the Python wrappers apply this when asked.
+  static std::array<float, kObsSize> obs_scale();
+
   // Action space: the v2 layout (v2-spec.md §6). The layout constants and the
   // encode_action / decode_action pair live in turn_loop.h, so the env and the
   // engine cannot disagree about it.

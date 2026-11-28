@@ -7,6 +7,7 @@ import numpy as np
 from minispire._core import CardId
 from minispire._core import CombatEnv as _CombatEnv
 from minispire._core import EncounterPool
+from minispire._core import combat_obs_scale
 
 
 class MinispireEnv(gym.Env):
@@ -56,6 +57,7 @@ class MinispireEnv(gym.Env):
         render_mode: str | None = None,
         pool: EncounterPool = EncounterPool.Weak,
         deck: list[CardId] | None = None,
+        normalize: bool = False,
     ):
         super().__init__()
         if render_mode is not None and render_mode not in self.metadata["render_modes"]:
@@ -73,6 +75,11 @@ class MinispireEnv(gym.Env):
         self._env = _CombatEnv(
             hp_reward_coeff=hp_reward_coeff, pool=pool, deck=deck or []
         )
+        # Divide each float by its fixed, published scale (run-env.md §6.1,
+        # Rob N2). Off by default, so v1.0.0's raw observation is unchanged.
+        # _last_obs stays raw, because the renderer reads raw values.
+        self.normalize = normalize
+        self._scale = combat_obs_scale() if normalize else None
         self._last_obs: np.ndarray | None = None
         self._console = None  # lazily created on first human render
         self.observation_space = gym.spaces.Box(
@@ -95,12 +102,15 @@ class MinispireEnv(gym.Env):
             cpp_seed = int(self.np_random.integers(0, 2**32 - 1))
         obs, info = self._env.reset(cpp_seed)
         self._last_obs = obs
-        return obs, info
+        return self._observe(obs), info
 
     def step(self, action: int):
         obs, reward, terminated, truncated, info = self._env.step(int(action))
         self._last_obs = obs
-        return obs, reward, terminated, truncated, info
+        return self._observe(obs), reward, terminated, truncated, info
+
+    def _observe(self, obs: np.ndarray) -> np.ndarray:
+        return obs / self._scale if self.normalize else obs
 
     def render(self):
         """Render the current state. Only render_mode='human' is supported.

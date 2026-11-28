@@ -71,12 +71,14 @@ it exists. Sections not listed here have no code behind them yet.
 | 4.4 | Neow | ✅ `src/neow.{h,cc}`, `RunState::choose_neow_blessing` (task #64, `neow.md`) |
 | 4 | the treasure room's closed chest (Cursed Key) | ✅ `RunState::open_treasure_chest` / `leave_chest_closed` (task #55, `treasure-room.md`) |
 | 8 | rest sites (rest / smith) | ✅ `run_state.cc` |
-| 5 | the v2 observation | ✅ `RunObs` (`src/run_obs.{h,cc}`): 6,761 floats, `CombatEnv`'s 4,391 as its prefix (relics added) and 2,370 run-only (task #9 step 2, `run-env.md` §4). Not yet bound to Python (step 4) |
+| 5 | the v2 observation | ✅ `RunObs` (`src/run_obs.{h,cc}`): 6,761 floats, `CombatEnv`'s 4,391 as its prefix (relics added) and 2,370 run-only (task #9 step 2, `run-env.md` §4) |
 | 6 | entity-indexed actions | ✅ the layout and the combat block (`kActionBlocks`, `encode_action`; the option-slot channel went in `a9198af`). The run layer's mask and dispatch: `src/run_loop.{h,cc}` (task #9, `run-env.md` step 1) |
-| 7 | run reward | ❌ |
+| 7 | run reward | ✅ `RunEnv` (`src/run_env.{h,cc}`): terminal win/loss plus potential-based shaping, the raw reward beside it, and §12's step cap (task #9 step 3, `run-env.md` §5) |
 
-Nothing in the run layer is exposed to Python yet: `RunState` has no bindings and
-no Gymnasium surface, so it is exercised only by `ctest`.
+The run is reachable from Python: `minispire.MinispireRunEnv`, registered as
+`MinispireRun-v0`, over `_core.RunEnv` (task #9 step 4, `run-env.md` §6), with
+the observation scaled by default by published constants and
+`LAYOUT_VERSION` reported in `info`.
 
 **Key figures**, all counted rather than estimated (§5.1):
 
@@ -2163,9 +2165,8 @@ a Linear board disagrees with it, the spec wins.
 4. ✅ **Walking skeleton complete** — 3 fights, card reward between each,
    terminates after N floors. No map, shop, events, or boss.
    ⚠️ Terminating on a floor count is the skeleton's stand-in for killing the
-   Act 1 boss (`RunState::final_floor`), replaced in step 8. And §12's step cap
-   is **not** implemented: it needs a `step()` to count, which arrives with the
-   env surface.
+   Act 1 boss (`RunState::final_floor`), replaced in step 8. §12's step cap
+   arrived with the env surface (`RunEnv`, `run-env.md` §5).
 5. ✅ The map (generation, path choice, the Unknown-stays-Unknown test).
    ⚠️ Juzu Bracelet and Tiny Chest modify the `?` roll and need relics, which
    do not exist yet.

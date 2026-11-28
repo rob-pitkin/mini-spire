@@ -191,6 +191,36 @@ void write_shop(const RunState& run, float* o) {
 
 }  // namespace
 
+std::array<float, RunObs::kSize> RunObs::scale() {
+  std::array<float, kSize> s;
+  s.fill(1.0f);  // one-hots, multi-hots and flags
+  const std::array<float, CombatEnv::kObsSize> prefix = CombatEnv::obs_scale();
+  std::copy(prefix.begin(), prefix.end(), s.begin());
+  auto set = [&s](int first, int count, float value) {
+    std::fill(s.begin() + first, s.begin() + first + count, value);
+  };
+  s[kScalarsIndex + 0] = 15.0f;   // floor
+  s[kScalarsIndex + 1] = 200.0f;  // removal price
+  const int e = kEventParamsIndex;
+  s[e + 0] = 100.0f;  // HP amounts
+  s[e + 1] = 100.0f;
+  s[e + 2] = 3.0f;    // Dead Adventurer's searches
+  s[e + 3] = 100.0f;  // gold
+  s[e + 4] = 100.0f;
+  s[e + 5] = 10.0f;   // Scrap Ooze's damage
+  s[e + 6] = 100.0f;  // and chance, a percent
+  set(kMasterDeckIndex, kNumCardTypes, 10.0f);  // bottled copies stay 1
+  for (int i = 0; i < kMaxQueuedRewards * kMaxRewardCards; ++i) {
+    const int slot = kQueuedRewardsIndex + i * CombatEnv::kChoiceSlotStride;
+    s[slot + 1] = static_cast<float>(kNumCardTypes);
+    s[slot + 2] = 50.0f;
+    s[slot + 3] = static_cast<float>(kMaxCardCost);
+  }
+  set(kShopCardsIndex, kNumCardTypes + kNumRelics + kNumPotions, 300.0f);
+  set(kPotionRewardsIndex, kNumPotions, 5.0f);
+  return s;
+}
+
 void RunObs::write(const RunState& run, float* o) {
   std::fill(o, o + kSize, 0.0f);
 

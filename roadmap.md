@@ -112,10 +112,9 @@ The foundation everything else hangs off.
 
 - [x] Run state above `CombatState`: floor, persistent HP, persistent deck,
       potions (§11 steps 1–2)
-- [ ] Episode boundary — `reset()` starts a run, `step()` spans fights.
-      **Partial:** `RunState` has phases, terminal detection and sequential
-      fights, but there is no env surface yet, so no `reset()` or `step()` over
-      a run.
+- [x] Episode boundary — `reset()` starts a run, `step()` spans fights.
+      `RunEnv` in C++ and `MinispireRunEnv` in Python
+      (`docs/design/run-env.md`, task #9).
 - [x] ~~Non-combat decisions routed through the option-slot channel~~
       **Superseded** by the entity-indexed action space (`v2-spec.md` §6.2),
       built in `a9198af`. The run-layer blocks are laid out; each decision

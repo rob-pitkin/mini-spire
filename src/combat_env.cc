@@ -426,6 +426,58 @@ void CombatEnv::write_obs(const CombatState& state, float* o) {
   write_relic_obs(state.relics, context, o);
 }
 
+std::array<float, CombatEnv::kObsSize> CombatEnv::obs_scale() {
+  std::array<float, kObsSize> s;
+  s.fill(1.0f);  // one-hots and flags
+  auto set = [&s](int first, int count, float value) {
+    std::fill(s.begin() + first, s.begin() + first + count, value);
+  };
+  // --- player: HP, Max HP, block, energy, energy per turn, the three
+  // per-fight counters, gold; then status stacks ---
+  s[0] = 100.0f;
+  s[1] = 100.0f;
+  s[2] = 100.0f;
+  s[3] = 10.0f;
+  s[4] = 10.0f;
+  s[5] = 10.0f;
+  s[6] = 10.0f;
+  s[kCardsPlayedSlot] = 10.0f;
+  s[kGoldSlot] = 1000.0f;
+  set(kPlayerBaseSize, kPlayerStatusSize, 10.0f);
+  // --- enemies: alive, HP (the largest Act 1 boss), block, status, intent
+  // (its damage at index 1, the rest flags), kind one-hot ---
+  for (int slot = 0; slot < kMaxEnemies; ++slot) {
+    const int base = kPlayerObsSize + slot * kEnemyObsStride;
+    s[base + 1] = 250.0f;
+    s[base + 2] = 100.0f;
+    set(base + 3, kEnemyStatusSize, 10.0f);
+    s[base + 3 + kEnemyStatusSize + 1] = 50.0f;
+  }
+  // --- piles and the hand's cost planes: counts ---
+  set(kPlayerObsSize + kMaxEnemies * kEnemyObsStride, kPileObsSize, 10.0f);
+  s[kTurnObsIndex] = 20.0f;
+  // --- the choice block: header, option slots, staged counts ---
+  const int choice = kTurnObsIndex + 1;
+  s[choice + 1] = static_cast<float>(kChoiceKindScale);
+  s[choice + 2] = 5.0f;  // source pile, 0..5
+  s[choice + 3] = static_cast<float>(kNumCardTypes);  // None reads 1.0
+  s[choice + 5] = 5.0f;  // copies
+  s[choice + 7] = 5.0f;  // picks left
+  for (int i = 0; i < kNumOptionSlots; ++i) {
+    const int slot = choice + kChoiceHeaderSize + i * kChoiceSlotStride;
+    s[slot + 1] = static_cast<float>(kNumCardTypes);  // card id
+    s[slot + 2] = 50.0f;                              // damage
+    s[slot + 3] = static_cast<float>(kMaxCardCost);   // cost column
+  }
+  set(choice + kChoiceHeaderSize + kNumOptionSlots * kChoiceSlotStride,
+      kChoiceStagedSize, 5.0f);
+  // --- the belt: counts, then its slots ---
+  set(kPotionObsIndex, kPotionObsSize, 5.0f);
+  // --- relics: held (flags), then each icon's number ---
+  set(kRelicObsIndex + kNumRelics, kNumRelics, 10.0f);
+  return s;
+}
+
 void CombatEnv::write_relic_obs(const std::vector<HeldRelic>& relics,
                                 const RelicIconContext& context, float* o) {
   for (const HeldRelic& relic : relics) {
