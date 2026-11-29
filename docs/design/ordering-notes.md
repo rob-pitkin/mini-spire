@@ -315,19 +315,22 @@ cancels the rest of its hits.
 multi-hit landed before any retaliation, and an enemy's hit landed whether or
 not the enemy was still alive. Every Act 1 attack before the bosses was a
 single hit, so neither difference could show until Hexaghost (Divider, Tackle,
-Inferno). Against Hexaghost at low HP,
+Inferno) and the Guardian (Whirlwind, Twin Slam). Against Hexaghost at low HP,
 Flame Barrier during Divider took all six hits instead of the ones before the
 kill.
 
 **Now:** both are staged with `stage_top`, the engine's `addToTop`, and the
 enemy-to-player `DealDamage` branch does nothing when the attacker's HP is 0.
-Tests: `Retaliation.LandsBeforeTheAttackersNextHit` and
-`Retaliation.ADeadAttackersRemainingHitsDoNotLand`.
+Tests: `Retaliation.LandsBeforeTheAttackersNextHit`,
+`Retaliation.ADeadAttackersRemainingHitsDoNotLand`, and
+`TheGuardian.ARetaliationDuringTwinSlamDoesNotCount`, where the order decides
+whether the retaliation counts toward Mode Shift.
 
 **Left as it is:** when both fire on one hit, StS resolves the power applied
 last first, and the engine resolves Thorns first (they are staged in enum
 order). Nothing can observe it: both are fixed damage to the same attacker,
-and neither is cancelled by the other's kill.
+neither is cancelled by the other's kill, and the Guardian's switch is queued
+at the back either way.
 
 ## RNG stream
 

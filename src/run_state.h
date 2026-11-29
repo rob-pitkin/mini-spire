@@ -398,8 +398,7 @@ struct RunState {
 
   // The map's last floor. Leaving its room enters the boss fight on the floor
   // above it (bosses.md §3, Rob B2), and the run is won when the boss dies
-  // (B3). A run whose boss is not built yet still ends here, as a win
-  // (bosses.md §8).
+  // (B3).
   int final_floor = kMapHeight;
 
   // The act's boss, drawn at start() and visible from floor 1 (v2-spec §5.10

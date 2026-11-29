@@ -61,6 +61,10 @@ enum class Power {
                 // own, and this is what gives it back. The player's mirror
                 // image is StrengthDown (Flex), which LOSES at end of turn —
                 // opposite sign, so it cannot be reused here.
+  ModeShift,    // the Guardian (bosses.md §2.3): HP it may still lose, while
+                // offensive, before it switches to defensive mode
+  SharpHide,    // the Guardian: whenever the player plays an Attack card, the
+                // player takes `stacks` thorns damage
   // --- Player powers (Tier C, effects-architecture Stage 4a). Behavior lives
   // in the static registry fire_player_power_hooks (action.cc). ---
   DemonForm,     // turn start: gain `stacks` Strength
@@ -177,8 +181,8 @@ inline bool power_is_debuff(Power p) {
 // enemy blocks. Kept in one shared order (rather than split per entity like the
 // powers) because two of five is not worth a second table.
 inline constexpr int kNumDebuffs = 7;
-inline constexpr int kNumEnemyPowers = 7;
-inline constexpr int kNumPlayerPowers = 37;
+inline constexpr int kNumEnemyPowers = 9;   // 7 until the Guardian's two
+inline constexpr int kNumPlayerPowers = 39;
 
 // FUTURE (multi-enemy): Target { Character, Enemy } collapses any "the enemy"
 // to a single entity, which is unambiguous in v1 with one enemy. Multi-enemy

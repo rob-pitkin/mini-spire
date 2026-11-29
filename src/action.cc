@@ -2005,6 +2005,33 @@ void fire_block_broken(CombatState& state, int slot, int block_before,
   }
 }
 
+// The Guardian's Mode Shift (bosses.md §2.3), TheGuardian.damage. HP it loses
+// while open adds to the count and takes the same off the power, if the power
+// is there; nothing counts while it is dying or once the switch is queued
+// (closeUpTriggered). Blocked damage loses no HP, so it does not count. When
+// the count reaches the threshold the switch to defensive mode is queued at
+// the back, as StS's ChangeStateAction is added to the bottom: a multi-hit
+// card's later hits land first.
+void count_mode_shift(CombatState& state, int slot, int hp_lost,
+                      ActionQueue& q) {
+  Enemy& e = state.enemies[slot];
+  if (e.mode_shift_threshold <= 0) return;  // not the Guardian
+  if (hp_lost <= 0 || e.hp <= 0 || !e.guardian_open || e.mode_shift_triggered) {
+    return;
+  }
+  e.mode_shift_damage += hp_lost;
+  auto power = e.powers.find(Power::ModeShift);
+  if (power != e.powers.end()) power->second -= hp_lost;
+  if (e.mode_shift_damage >= e.mode_shift_threshold) {
+    e.mode_shift_damage = 0;
+    e.mode_shift_triggered = true;
+    Action shift;
+    shift.kind = ActionKind::GuardianDefensiveMode;
+    shift.target = slot;
+    q.push_back(shift);
+  }
+}
+
 void apply_fixed_damage(CombatState& state, int slot, int amount,
                         ActionQueue& q, ResolutionContext& ctx) {
   if (!valid_enemy_slot(state, slot) || amount <= 0) return;
@@ -2016,6 +2043,7 @@ void apply_fixed_damage(CombatState& state, int slot, int amount,
   const int block_before = e.current_block;
   apply_damage_to_hp_block(e.hp, e.current_block, amount);
   fire_block_broken(state, slot, block_before, amount, q);
+  count_mode_shift(state, slot, hp_before - state.enemies[slot].hp, q);
   if (e.hp < hp_before) {
     const bool was_asleep = e.is_asleep;
     fire_enemy_hooks(state, slot, Hook::OnAnyDamage, q);
@@ -2050,6 +2078,7 @@ void player_attack_enemy(CombatState& state, int slot, int dmg,
   if (state.enemies[slot].hp < 0) state.enemies[slot].hp = 0;
   // Track what actually reached HP — Reaper heals the unblocked total.
   ctx.unblocked_damage_dealt += hp_before - state.enemies[slot].hp;
+  count_mode_shift(state, slot, hp_before - state.enemies[slot].hp, q);
   if (state.enemies[slot].hp < hp_before) {
     // The on-damaged hook family. OnDamaged first: the damage-wake
     // RewriteIntent (guarded on is_asleep) sets the Stunned intent while still
@@ -2321,6 +2350,52 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
     case ActionKind::DiscardCard:
       move_to_discard(state, a.as_card());
       break;
+    case ActionKind::GuardianDefensiveMode: {
+      // changeState("Defensive Mode"): Mode Shift removed, 20 block, the
+      // threshold +10, and the intent becomes Close Up at once.
+      if (!valid_enemy_slot(state, a.target)) break;
+      Enemy& g = state.enemies[a.target];
+      if (g.hp <= 0) break;
+      // The removal and the block are queued at the bottom in StS, and
+      // nothing is queued behind this action that could come between.
+      g.powers.erase(Power::ModeShift);
+      g.current_block += 20;
+      g.mode_shift_threshold += 10;
+      g.guardian_open = false;
+      // The intent, at once: during its own turn this overrides the move its
+      // takeTurn already set, as the turn loop's interrupt check expects.
+      g.last_move = MoveName::CloseUp;
+      g.consecutive_count = 1;
+      break;
+    }
+    case ActionKind::GuardianOffensiveMode: {
+      // changeState("Offensive Mode"): open again at once, while the power,
+      // the reset and the block loss are queued at the bottom, behind Twin
+      // Slam's hits and its Sharp Hide removal. So HP lost to a retaliation
+      // during the hits is counted and then discarded by the reset, and the
+      // block lost is what it had now.
+      if (!valid_enemy_slot(state, a.target)) break;
+      Enemy& g = state.enemies[a.target];
+      g.guardian_open = true;
+      g.mode_shift_triggered = false;
+      Action rearm;
+      rearm.kind = ActionKind::GuardianRearmModeShift;
+      rearm.target = a.target;
+      rearm.amount = g.current_block;
+      q.push_back(rearm);
+      break;
+    }
+    case ActionKind::GuardianRearmModeShift: {
+      // ApplyPowerAction(ModeShiftPower(dmgThreshold)), ChangeState("Reset
+      // Threshold"), LoseBlockAction(the block when it opened). The power was
+      // removed when it closed, so it is set rather than stacked.
+      if (!valid_enemy_slot(state, a.target)) break;
+      Enemy& g = state.enemies[a.target];
+      g.powers[Power::ModeShift] = g.mode_shift_threshold;
+      g.mode_shift_damage = 0;
+      g.current_block = std::max(0, g.current_block - a.amount);
+      break;
+    }
     case ActionKind::UpgradeBurns: {
       // BurnIncreaseAction (bosses.md §2.2): the draw and discard piles only,
       // then three Burn+ shown and added to the discard pile.
@@ -2824,6 +2899,19 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
           if (state.enemies[i].hp > 0) {
             fire_enemy_hooks(state, static_cast<int>(i), Hook::CardPlayed, q);
           }
+        }
+      }
+      // Sharp Hide (SharpHidePower.onUseCard): once per Attack card played,
+      // thorns damage to the player, after the card's own actions.
+      if (CARD_DATABASE.at(a.card).type == CardType::Attack) {
+        for (std::size_t i = 0; i < state.enemies.size(); ++i) {
+          const int hide = get_status(state.enemies[i].powers, Power::SharpHide);
+          if (state.enemies[i].hp <= 0 || hide <= 0) continue;
+          Action thorns{ActionKind::DealFixedDamage};
+          thorns.actor = static_cast<int>(i);
+          thorns.target = kPlayerSlot;
+          thorns.amount = hide;
+          q.push_back(thorns);
         }
       }
       break;

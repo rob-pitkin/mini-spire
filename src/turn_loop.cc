@@ -910,6 +910,14 @@ void translate_enemy_move(CombatState& state, const Move& move, int actor_slot,
       divider->second.damage = state.character.hp / 12 + 1;
     }
   }
+  // Twin Slam: offensive mode before its hits (useTwinSmash queues the
+  // ChangeStateAction first), and Sharp Hide removed after them.
+  if (move.guardian_offensive_mode) {
+    Action a;
+    a.kind = ActionKind::GuardianOffensiveMode;
+    a.target = actor_slot;
+    q.push_back(a);
+  }
   // One DamageAction per hit (bosses.md §4), each computed when it executes.
   if (move.damage > 0) {
     for (int hit = 0; hit < move.hits; ++hit) {
@@ -920,6 +928,13 @@ void translate_enemy_move(CombatState& state, const Move& move, int actor_slot,
       a.amount = move.damage;
       q.push_back(a);
     }
+  }
+  if (move.guardian_offensive_mode) {
+    Action a;
+    a.kind = ActionKind::RemovePower;
+    a.target = actor_slot;
+    a.power = Power::SharpHide;
+    q.push_back(a);
   }
   if (move.upgrades_burns) {
     Action a;

@@ -67,13 +67,16 @@ constexpr std::array<Power, kNumEnemyPowers> kObsEnemyPowerOrder = {
     Power::Enrage,
     Power::Artifact,
     Power::Shackled,
+    Power::ModeShift,
+    Power::SharpHide,
 };
 static_assert(kObsEnemyPowerOrder.size() == kNumEnemyPowers,
               "kObsEnemyPowerOrder must list every enemy power");
 constexpr std::array<Power, kNumPlayerPowers> kObsPlayerPowerOrder = {
     Power::Strength,     Power::Dexterity,     Power::Ritual,
     Power::Metallicize,  Power::Enrage,        Power::Artifact,
-    Power::Shackled,     Power::DemonForm,     Power::Combust,
+    Power::Shackled,     Power::ModeShift,     Power::SharpHide,
+    Power::DemonForm,    Power::Combust,
     Power::FeelNoPain,   Power::DarkEmbrace,   Power::Evolve,
     Power::FireBreathing, Power::Rupture,      Power::Juggernaut,
     Power::Rage,         Power::FlameBarrier,  Power::Brutality,
@@ -456,6 +459,9 @@ std::array<float, CombatEnv::kObsSize> CombatEnv::obs_scale() {
     s[base + 1] = 250.0f;
     s[base + 2] = 100.0f;
     set(base + 3, kEnemyStatusSize, 10.0f);
+    // Mode Shift counts HP, up to the Guardian's 60 after three shifts (N1's
+    // rule: a round number near the float's Act 1 maximum).
+    s[base + 3 + kNumDebuffs + 7] = 50.0f;
     s[base + 3 + kEnemyStatusSize + 1] = 50.0f;  // damage per hit
     s[base + 3 + kEnemyStatusSize + 7] = 10.0f;  // hits (Divider's and Inferno's 6)
   }

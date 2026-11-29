@@ -1163,4 +1163,59 @@ Enemy make_hexaghost(std::mt19937& /*rng*/) {
   return e;
 }
 
+Enemy make_the_guardian(std::mt19937& /*rng*/) {
+  // TheGuardian.java at A0 (bosses.md §2.3): 240 HP, Mode Shift 30 from the
+  // start (usePreBattleAction). Offensive: Charging Up, Fierce Bash, Vent
+  // Steam, Whirlwind, repeated. When Mode Shift runs out (count_mode_shift) it
+  // switches to defensive mode: Close Up, Roll Attack, Twin Slam, then the
+  // offensive loop from Whirlwind. Every transition is certain.
+  Enemy e;
+  e.kind = EnemyKind::TheGuardian;
+  e.max_hp = 240;
+  e.hp = e.max_hp;
+  e.current_block = 0;
+  e.mode_shift_threshold = 30;
+  e.guardian_open = true;
+  e.powers[Power::ModeShift] = e.mode_shift_threshold;
+
+  Move whirlwind{MoveName::Whirlwind, 5, 0, {}};
+  whirlwind.hits = 4;
+  Move twin_slam{MoveName::TwinSlam, 8, 0, {}};
+  twin_slam.hits = 2;
+  twin_slam.guardian_offensive_mode = true;
+  e.moves = {
+      {MoveName::ChargingUp, {MoveName::ChargingUp, 0, 9, {}}},
+      {MoveName::FierceBash, {MoveName::FierceBash, 32, 0, {}}},
+      {MoveName::VentSteam,
+       {MoveName::VentSteam, 0, 0,
+        {{Debuff::Weak, 2, Target::Character},
+         {Debuff::Vulnerable, 2, Target::Character}}}},
+      {MoveName::Whirlwind, whirlwind},
+      {MoveName::CloseUp,
+       {MoveName::CloseUp, 0, 0, {}, {{Power::SharpHide, 3, Target::Enemy}}}},
+      {MoveName::RollAttack, {MoveName::RollAttack, 9, 0, {}}},
+      {MoveName::TwinSlam, twin_slam},
+  };
+  auto then = [](MoveName next) {
+    return std::vector<MoveTransition>{{next, 1.0f}};
+  };
+  e.transitions = {
+      {{MoveName::ChargingUp, 1}, then(MoveName::FierceBash)},
+      {{MoveName::FierceBash, 1}, then(MoveName::VentSteam)},
+      {{MoveName::VentSteam, 1}, then(MoveName::Whirlwind)},
+      {{MoveName::Whirlwind, 1}, then(MoveName::ChargingUp)},
+      {{MoveName::CloseUp, 1}, then(MoveName::RollAttack)},
+      {{MoveName::RollAttack, 1}, then(MoveName::TwinSlam)},
+      {{MoveName::TwinSlam, 1}, then(MoveName::Whirlwind)},
+  };
+
+  // getMove while open: Charging Up.
+  e.first_turn_move = std::nullopt;
+  e.last_move = MoveName::ChargingUp;
+  e.consecutive_count = 1;
+
+  validate_transitions(e);
+  return e;
+}
+
 }  // namespace minispire

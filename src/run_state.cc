@@ -2735,15 +2735,10 @@ void RunState::leave_room() {
     return;
   }
 
-  if (floor >= final_floor) {
+  if (floor == final_floor) {
     // The map is done: the boss is next, with no decision to make (Rob B2).
-    if (floor == final_floor && boss_is_built(boss)) {
-      enter_boss_room();
-      return;
-    }
-    // A boss not built yet: the run ends here, as it did before bosses
-    // (bosses.md §8). Steps 2 and 3 remove this.
-    outcome = Outcome::Won;
+    // The run ends when the boss fight does (end_combat).
+    enter_boss_room();
     return;
   }
   phase = Phase::Map;

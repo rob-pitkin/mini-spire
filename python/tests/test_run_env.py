@@ -34,11 +34,11 @@ def legal_action(env, rng: np.random.Generator) -> int:
 
 
 def test_the_layout_is_published():
-    assert MinispireRunEnv.OBS_SIZE == 6796
+    assert MinispireRunEnv.OBS_SIZE == 6813
     assert MinispireRunEnv.NUM_ACTIONS == 8691
     assert _core.RunEnv.PREFIX_SIZE == _core.CombatEnv.OBS_SIZE
     assert _core.RunEnv.PHASE_INDEX == _core.RunEnv.PREFIX_SIZE
-    assert minispire.LAYOUT_VERSION == 3
+    assert minispire.LAYOUT_VERSION == 4
     assert len(_core.run_obs_scale()) == MinispireRunEnv.OBS_SIZE
     assert len(_core.combat_obs_scale()) == _core.CombatEnv.OBS_SIZE
 

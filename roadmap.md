@@ -14,13 +14,13 @@ env and a Textual TUI.
 | 3 — RL baseline | ✅ | MaskablePPO trains; **M1** reached on the v0.x environment |
 | 4 — Benchmarks | ✅ | 438k engine / 259k end-to-end steps/sec; **M2** |
 
-**v2.0.0 is in progress, past `docs/design/v2-spec.md` §11 step 7.** Built: the
-run state, sequential fights, card rewards, the map and path choice, rest
+**v2.0.0 is in progress, through `docs/design/v2-spec.md` §11 step 8.** Built:
+the run state, sequential fights, card rewards, the map and path choice, rest
 sites, all 14 shop slots, the 25 Act 1 events, Neow, the treasure room, relic
-effects (138 of 140) and potion effects (33 of 33). Left: the run environment
-(actions, mask, observation, reward and the Python surface), then bosses
-(§11 step 8), in that order (Rob, 2026-11-28). §11 is the authority on build
-order; this file tracks phases, not sequence.
+effects (139 of 140) and potion effects (33 of 33), the run environment
+(`docs/design/run-env.md`), and the three Act 1 bosses (`docs/design/bosses.md`,
+2026-11-29). A run now ends with the boss on floor 16. §11 is the authority on
+build order; this file tracks phases, not sequence.
 
 ## The reordering, and why
 
@@ -119,10 +119,10 @@ The foundation everything else hangs off.
       **Superseded** by the entity-indexed action space (`v2-spec.md` §6.2),
       built in `a9198af`. The run-layer blocks are laid out; each decision
       point adds the code that produces its actions.
-- [ ] Observation additions: full deck, potions, map, current choices. Not yet
-      placed in §11; the rulings so far are in `v2-spec.md` §5.2.
-- [ ] Potential-based reward with configurable coefficients. Not yet placed in
-      §11.
+- [x] Observation additions: full deck, potions, map, current choices.
+      `run-env.md` §4 (6a14db4, f05bd9f).
+- [x] Potential-based reward with configurable coefficients. `run-env.md` §5
+      (3e1d4fc).
 
 **Exit criterion:** a **walking skeleton** — three fights in sequence on a linear
 path, HP and deck carrying across them, a card reward between each, terminating
@@ -157,7 +157,7 @@ machinery each needs.
 
 ### Phase 7 — a complete act
 
-- [ ] **Bosses.** A hard dependency of the reward design, not a finishing touch:
+- [x] **Bosses.** A hard dependency of the reward design, not a finishing touch:
       without a terminal success condition the largest intended signal has
       nothing to attach to, and the scheme reduces to floor-counting.
 - [ ] Single-path Act 1, start to boss

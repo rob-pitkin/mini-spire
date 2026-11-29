@@ -259,8 +259,8 @@ decompiled game.
 The coverage, measured with the same agent (scratchpad `fuzz/cover.cc`,
 session 68fe42ba):
 
-- 48 of the 150 runs reach floor 15, where the floor-count win stands in for
-  the boss (#8). The other 102 die, 36 of them on floor 6.
+- 48 of the 150 runs reach floor 15, where the floor-count win stood in for
+  the boss until #8. The other 102 die, 36 of them on floor 6.
 - Every action block is used except TakeMaxHp and OpenChest, which need Singing
   Bowl or Cursed Key; unit tests cover both.
 - Runs average 115 steps, with a maximum of 233. That describes this aggressive
@@ -363,7 +363,9 @@ With every recommendation below taken:
 
 That is 3.82× v1.0.0's 1,772. The prefix is 4,391, and `CombatEnv` grows by
 the 280 relic floats. (Bosses step 1 added 8: the Slime Boss's enemy kind,
-5, and block 16, the boss, 3; 6,769 and `LAYOUT_VERSION` 2, `bosses.md` §8.) (Drafted at 8,047, with the sale tag and O4 at 1,080.)
+5, and block 16, the boss, 3; 6,769 and `LAYOUT_VERSION` 2, `bosses.md` §8.
+Step 2 added 27, all in the prefix: 6,796 and version 3, §9. Step 3 added 17,
+all in the prefix: 6,813 and version 4, §10. The prefix is now 4,437.) (Drafted at 8,047, with the sale tag and O4 at 1,080.)
 
 Not asked again, because it is already settled:
 
@@ -702,9 +704,10 @@ dominate.
 
 **Not questions, recorded so they are visible:**
 
-- **Until bosses (#8), "won" is the floor-count stand-in.** Leaving floor 15's
-  room ends the run as a win, so +1 means "reached the top". Bosses change what
-  earns it, not the reward's form.
+- **Until bosses (#8), "won" was the floor-count stand-in.** Leaving floor
+  15's room ended the run as a win, so +1 meant "reached the top". Since #8
+  step 3 (2026-11-29) the boss's death earns it; the reward's form is
+  unchanged.
 - **A Smoke Bomb escape ends the fight, not the run.** It pays nothing.
 - **`reset(seed)` starts at Neow**, as v2-spec §2 says.
 
@@ -742,6 +745,21 @@ the cap. The turtle shows that a defensive policy can drag one fight past
 the cap but only by about 1.2×. **For Rob:** 10,000 holds for everything
 measured, but a trained defensive policy is the case to watch. Truncations are
 counted, so one would show up.
+
+**Re-measured with the bosses (2026-11-29, #8 step 3).** Same program, same
+seeds; a win now means killing the boss on floor 16:
+
+| agent | won | longest run | longest won run | longest fight | most fights in a won run |
+|---|---:|---:|---:|---:|---:|
+| aggressive | 7 | 255 | 218 | 70 actions | 12 |
+| greedy | 16 | 282 | 255 | 73 actions | 12 |
+| uniform | 0 | 140 | — | 41 actions | — |
+| turtle | 0 (best: floor 7) | 704 | — | 635 actions, 185 turns | — |
+
+No run was truncated. The longest fights grew from about 50 actions to about
+70, which is the boss. The worst case becomes 14 fights (13 and the boss); at
+the turtle's 635 actions each that is about 8,900 steps, 1.12× under the cap.
+No stalling agent reached a boss, so a stalled boss fight is not measured.
 
 ## 6. Step 4: the Python surface
 

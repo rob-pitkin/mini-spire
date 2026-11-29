@@ -51,7 +51,7 @@ TEST(RunObs, TheLayoutIsTheCombatPrefixThenTheRunBlocks) {
                        kNumCardTypes + kNumRelics + kNumPotions + kNumPotions +
                        kNumNeowBonuses + kNumNeowDrawbacks + 3 + kNumBosses;
   EXPECT_EQ(RunObs::kSize, RunObs::kPrefixSize + run_only);
-  EXPECT_EQ(RunObs::kSize, 6796);
+  EXPECT_EQ(RunObs::kSize, 6813);
 }
 
 // ------------------------------------------------------------------ prefix

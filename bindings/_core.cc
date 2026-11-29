@@ -424,7 +424,8 @@ PYBIND11_MODULE(_core, m) {
       .value("GremlinNob", EnemyKind::GremlinNob)
       .value("Sentry", EnemyKind::Sentry)
       .value("SlimeBoss", EnemyKind::SlimeBoss)
-      .value("Hexaghost", EnemyKind::Hexaghost);
+      .value("Hexaghost", EnemyKind::Hexaghost)
+      .value("TheGuardian", EnemyKind::TheGuardian);
 
   py::class_<StatePiles>(m, "StatePiles")
       .def_readonly("hand", &StatePiles::hand)
@@ -496,6 +497,8 @@ PYBIND11_MODULE(_core, m) {
       .value("Enrage", Power::Enrage)
       .value("Artifact", Power::Artifact)
       .value("Shackled", Power::Shackled)
+      .value("ModeShift", Power::ModeShift)
+      .value("SharpHide", Power::SharpHide)
       // Player powers (Stage 4a). Order matters: the Python side derives the
       // obs status labels from __members__, and enum order IS obs order.
       .value("DemonForm", Power::DemonForm)

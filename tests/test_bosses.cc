@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <random>
 
+#include "action.h"
 #include "combat_env.h"
 #include "encounter.h"
 #include "enemy.h"
@@ -297,7 +298,6 @@ TEST(Hexaghost, IsARunsBoss) {
   run.enter_boss_room();
   ASSERT_EQ(run.combat.enemies.size(), 1u);
   EXPECT_EQ(run.combat.enemies[0].kind, EnemyKind::Hexaghost);
-  EXPECT_TRUE(boss_is_built(BossId::Hexaghost));
 }
 
 // ----------------------------------------- retaliation between the hits (#73)
@@ -340,6 +340,247 @@ TEST(Retaliation, ADeadAttackersRemainingHitsDoNotLand) {
   EXPECT_EQ(s.outcome, Outcome::InProgress);
   EXPECT_EQ(s.enemies[0].hp, 0);
   EXPECT_EQ(hp - s.character.hp, 3 * 6);
+}
+
+// ----------------------------------------------------------- The Guardian
+
+void play(CombatState& s, CardId card, int cost = 1) {
+  s.current_hand.push_back(Card{card});
+  s.character.energy = 3;
+  ASSERT_TRUE(apply_action(
+      s, encode_action(ActionBlock::Combat, static_cast<int>(card), 0, cost)));
+}
+
+// A Guardian that has just switched to defensive mode once.
+Enemy closed_guardian(std::mt19937& rng) {
+  Enemy g = make_the_guardian(rng);
+  g.powers.erase(Power::ModeShift);
+  g.mode_shift_threshold = 40;
+  g.guardian_open = false;
+  g.last_move = MoveName::CloseUp;
+  return g;
+}
+
+TEST(TheGuardian, IsTheA0Boss) {
+  std::mt19937 rng(20);
+  const Enemy g = make_the_guardian(rng);
+  EXPECT_EQ(g.kind, EnemyKind::TheGuardian);
+  EXPECT_EQ(g.max_hp, 240);
+  EXPECT_EQ(get_status(g.powers, Power::ModeShift), 30);
+  EXPECT_EQ(g.mode_shift_threshold, 30);
+  EXPECT_TRUE(g.guardian_open);
+  EXPECT_EQ(*g.last_move, MoveName::ChargingUp);
+}
+
+TEST(TheGuardian, ItsOffensiveLoop) {
+  std::mt19937 rng(21);
+  CombatState s = against(make_the_guardian(rng));
+  const MoveName expected[] = {MoveName::ChargingUp, MoveName::FierceBash,
+                               MoveName::VentSteam, MoveName::Whirlwind,
+                               MoveName::ChargingUp};
+  for (MoveName move : expected) {
+    ASSERT_EQ(*s.enemies[0].last_move, move);
+    enemy_turn(s);
+  }
+}
+
+TEST(TheGuardian, ItsOffensiveMoves) {
+  auto after = [](MoveName move) {
+    std::mt19937 rng(22);
+    Enemy g = make_the_guardian(rng);
+    g.last_move = move;
+    CombatState s = against(std::move(g));
+    enemy_turn(s);
+    return s;
+  };
+  EXPECT_EQ(after(MoveName::ChargingUp).enemies[0].current_block, 9);
+  EXPECT_EQ(500 - after(MoveName::FierceBash).character.hp, 32);
+  const CombatState vent = after(MoveName::VentSteam);
+  EXPECT_EQ(get_status(vent.character.debuffs, Debuff::Weak), 2);
+  EXPECT_EQ(get_status(vent.character.debuffs, Debuff::Vulnerable), 2);
+  EXPECT_EQ(500 - after(MoveName::Whirlwind).character.hp, 4 * 5);
+}
+
+// HP lost while open counts against Mode Shift; blocked damage loses no HP.
+TEST(TheGuardian, HpItLosesCountsDownModeShiftAndBlockedDamageDoesNot) {
+  std::mt19937 rng(23);
+  CombatState s = against(make_the_guardian(rng));
+  play(s, CardId::Strike);
+  EXPECT_EQ(get_status(s.enemies[0].powers, Power::ModeShift), 30 - 6);
+  EXPECT_EQ(s.enemies[0].mode_shift_damage, 6);
+
+  s.enemies[0].current_block = 10;
+  play(s, CardId::Strike);
+  EXPECT_EQ(get_status(s.enemies[0].powers, Power::ModeShift), 30 - 6);
+}
+
+// At 30 HP lost: Mode Shift gone, 20 block, the threshold 40, intent Close Up.
+TEST(TheGuardian, ThirtyHpLostSwitchesItToDefensiveMode) {
+  std::mt19937 rng(24);
+  CombatState s = against(make_the_guardian(rng));
+  s.enemies[0].mode_shift_damage = 26;
+  s.enemies[0].powers[Power::ModeShift] = 4;
+  play(s, CardId::Strike);
+  const Enemy& g = s.enemies[0];
+  EXPECT_EQ(g.powers.count(Power::ModeShift), 0u);
+  EXPECT_EQ(g.current_block, 20);
+  EXPECT_EQ(g.mode_shift_threshold, 40);
+  EXPECT_FALSE(g.guardian_open);
+  EXPECT_EQ(*g.last_move, MoveName::CloseUp);
+}
+
+// The switch is queued at the back: Twin Strike's second hit lands on HP
+// before the 20 block arrives. Once triggered nothing more counts.
+TEST(TheGuardian, TheSwitchWaitsForTheRestOfTheCard) {
+  std::mt19937 rng(25);
+  CombatState s = against(make_the_guardian(rng));
+  s.enemies[0].mode_shift_damage = 27;
+  play(s, CardId::TwinStrike);
+  EXPECT_EQ(s.enemies[0].hp, 240 - 2 * 5);
+  EXPECT_EQ(s.enemies[0].current_block, 20);
+  EXPECT_EQ(s.enemies[0].mode_shift_damage, 0);
+}
+
+TEST(TheGuardian, NothingCountsWhileItIsClosed) {
+  std::mt19937 rng(26);
+  CombatState s = against(closed_guardian(rng));
+  play(s, CardId::Strike);
+  EXPECT_EQ(s.enemies[0].mode_shift_damage, 0);
+  EXPECT_EQ(*s.enemies[0].last_move, MoveName::CloseUp);
+}
+
+// Close Up, Roll Attack, Twin Slam, then the offensive loop from Whirlwind.
+TEST(TheGuardian, ItsDefensiveModeThenWhirlwind) {
+  std::mt19937 rng(27);
+  CombatState s = against(closed_guardian(rng));
+  enemy_turn(s);  // Close Up
+  EXPECT_EQ(get_status(s.enemies[0].powers, Power::SharpHide), 3);
+  ASSERT_EQ(*s.enemies[0].last_move, MoveName::RollAttack);
+  int hp = s.character.hp;
+  enemy_turn(s);
+  EXPECT_EQ(hp - s.character.hp, 9);
+  ASSERT_EQ(*s.enemies[0].last_move, MoveName::TwinSlam);
+  hp = s.character.hp;
+  enemy_turn(s);
+  EXPECT_EQ(hp - s.character.hp, 2 * 8);
+  EXPECT_EQ(*s.enemies[0].last_move, MoveName::Whirlwind);
+}
+
+// Twin Slam opens it again: Mode Shift back at the risen threshold, Sharp
+// Hide gone.
+TEST(TheGuardian, TwinSlamReopensItAtTheRisenThreshold) {
+  std::mt19937 rng(28);
+  Enemy g = closed_guardian(rng);
+  g.powers[Power::SharpHide] = 3;
+  g.last_move = MoveName::TwinSlam;
+  CombatState s = against(std::move(g));
+  enemy_turn(s);
+  EXPECT_TRUE(s.enemies[0].guardian_open);
+  EXPECT_EQ(get_status(s.enemies[0].powers, Power::ModeShift), 40);
+  EXPECT_EQ(s.enemies[0].powers.count(Power::SharpHide), 0u);
+}
+
+// StS queues the re-arm behind Twin Slam's hits: a retaliation lands while it
+// is open but before the reset, so it is counted and then discarded.
+TEST(TheGuardian, ARetaliationDuringTwinSlamDoesNotCount) {
+  std::mt19937 rng(29);
+  Enemy g = closed_guardian(rng);
+  g.last_move = MoveName::TwinSlam;
+  CombatState s = against(std::move(g));
+  s.character.powers[Power::FlameBarrier] = 4;
+  enemy_turn(s);
+  EXPECT_EQ(s.enemies[0].hp, 240 - 2 * 4);
+  EXPECT_EQ(get_status(s.enemies[0].powers, Power::ModeShift), 40);
+  EXPECT_EQ(s.enemies[0].mode_shift_damage, 0);
+}
+
+// The re-arm loses the block it had when it opened (LoseBlockAction). The
+// enemy phase clears enemy block first, so no fight reaches this with block;
+// the executor is checked on its own.
+TEST(TheGuardian, OpeningLosesTheBlockItHad) {
+  std::mt19937 rng(30);
+  CombatState s = against(closed_guardian(rng));
+  s.enemies[0].current_block = 12;
+  ActionQueue q;
+  ResolutionContext ctx;
+  Action open;
+  open.kind = ActionKind::GuardianOffensiveMode;
+  open.target = 0;
+  q.push_back(open);
+  drain(s, q, ctx);
+  EXPECT_EQ(s.enemies[0].current_block, 0);
+  EXPECT_EQ(get_status(s.enemies[0].powers, Power::ModeShift), 40);
+}
+
+// Flame Barrier during its own Whirlwind can switch it mid-turn: the switch
+// overrides the Charging Up its turn had set.
+TEST(TheGuardian, ASwitchDuringItsOwnTurnMakesCloseUpItsNextMove) {
+  std::mt19937 rng(31);
+  Enemy g = make_the_guardian(rng);
+  g.last_move = MoveName::Whirlwind;
+  g.mode_shift_damage = 22;
+  g.powers[Power::ModeShift] = 8;
+  CombatState s = against(std::move(g));
+  s.character.powers[Power::FlameBarrier] = 4;
+  enemy_turn(s);
+  EXPECT_EQ(s.enemies[0].hp, 240 - 4 * 4);
+  EXPECT_EQ(s.enemies[0].current_block, 20);
+  EXPECT_EQ(*s.enemies[0].last_move, MoveName::CloseUp);
+}
+
+// Sharp Hide: once per Attack card, not per hit, and not for a Skill.
+TEST(TheGuardian, SharpHideHitsOncePerAttackCard) {
+  std::mt19937 rng(32);
+  Enemy g = closed_guardian(rng);
+  g.powers[Power::SharpHide] = 3;
+  CombatState s = against(std::move(g));
+  int hp = s.character.hp;
+  play(s, CardId::TwinStrike);
+  EXPECT_EQ(hp - s.character.hp, 3);
+  hp = s.character.hp;
+  play(s, CardId::Defend);
+  EXPECT_EQ(hp - s.character.hp, 0);
+  EXPECT_EQ(s.character.current_block, 5) << "thorns on a Skill would take 3 of it";
+}
+
+// It is THORNS damage: block takes it, and Flame Barrier does not answer it.
+TEST(TheGuardian, SharpHideIsThornsDamage) {
+  std::mt19937 rng(33);
+  Enemy g = closed_guardian(rng);
+  g.powers[Power::SharpHide] = 3;
+  CombatState s = against(std::move(g));
+  s.character.powers[Power::FlameBarrier] = 4;
+  play(s, CardId::Strike);
+  EXPECT_EQ(s.enemies[0].hp, 240 - 6);
+  s.character.current_block = 2;
+  const int hp = s.character.hp;
+  play(s, CardId::Strike);
+  EXPECT_EQ(hp - s.character.hp, 1);
+  EXPECT_EQ(s.enemies[0].hp, 240 - 12);
+}
+
+// Both powers are observed with their amounts, as the player sees them.
+TEST(TheGuardian, ItsPowersAreObserved) {
+  std::mt19937 rng(34);
+  Enemy g = make_the_guardian(rng);
+  g.powers[Power::SharpHide] = 3;
+  CombatState s = against(std::move(g));
+  std::vector<float> o(CombatEnv::kObsSize);
+  CombatEnv::write_obs(s, o.data());
+  const int powers = CombatEnv::kPlayerObsSize + 3 + kNumDebuffs;
+  EXPECT_EQ(o[powers + 7], 30.0f);  // Mode Shift
+  EXPECT_EQ(o[powers + 8], 3.0f);   // Sharp Hide
+}
+
+TEST(TheGuardian, IsARunsBoss) {
+  RunState run = RunState::start(1);
+  run.neow_blessings.clear();
+  run.phase = Phase::Map;
+  run.boss = BossId::TheGuardian;
+  run.floor = kMapHeight;
+  run.enter_boss_room();
+  ASSERT_EQ(run.combat.enemies.size(), 1u);
+  EXPECT_EQ(run.combat.enemies[0].kind, EnemyKind::TheGuardian);
 }
 
 // --------------------------------------------------------------- the run
@@ -387,15 +628,22 @@ TEST(RunBoss, LeavingTheLastFloorEntersTheBossFight) {
   EXPECT_EQ(run.combat_source, RewardSource::Boss);
 }
 
-// Until its step lands, a boss that is not built ends the run as before
-// (bosses.md §8). Removed with step 3.
-TEST(RunBoss, ABossNotBuiltYetEndsTheRunOnTheLastFloor) {
-  RunState run = on_the_map();
-  run.boss = BossId::TheGuardian;
-  run.floor = kMapHeight;
-  run.phase = Phase::Rest;
-  ASSERT_TRUE(run.rest_heal());
-  EXPECT_EQ(run.outcome, Outcome::Won);
+// Every boss is fought: no run ends on the last floor (bosses.md §10).
+TEST(RunBoss, EveryBossIsFoughtAfterTheLastFloor) {
+  const std::pair<BossId, EnemyKind> bosses[] = {
+      {BossId::SlimeBoss, EnemyKind::SlimeBoss},
+      {BossId::Hexaghost, EnemyKind::Hexaghost},
+      {BossId::TheGuardian, EnemyKind::TheGuardian}};
+  for (const auto& [boss, kind] : bosses) {
+    RunState run = on_the_map();
+    run.boss = boss;
+    run.floor = kMapHeight;
+    run.phase = Phase::Rest;
+    ASSERT_TRUE(run.rest_heal());
+    EXPECT_FALSE(run.is_terminal());
+    ASSERT_EQ(run.combat.enemies.size(), 1u);
+    EXPECT_EQ(run.combat.enemies[0].kind, kind);
+  }
 }
 
 RunState in_the_boss_fight() {

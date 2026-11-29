@@ -40,6 +40,7 @@ enum class EnemyKind {
   // Act 1 bosses (docs/design/bosses.md).
   SlimeBoss,
   Hexaghost,
+  TheGuardian,
 };
 
 // Number of enemy kinds. Drives the per-slot one-hot in the observation
@@ -52,8 +53,8 @@ enum class EnemyKind {
 // hand-counted constant is a guess with a number on it, and this project has
 // already shipped one wrong (MoveName was pre-measured at 49 against an actual
 // 54, because the regex matched one enumerator per line).
-inline constexpr int kNumEnemyKinds = 25;
-static_assert(static_cast<int>(EnemyKind::Hexaghost) == kNumEnemyKinds - 1,
+inline constexpr int kNumEnemyKinds = 26;
+static_assert(static_cast<int>(EnemyKind::TheGuardian) == kNumEnemyKinds - 1,
               "kNumEnemyKinds is out of step with the EnemyKind enum — adding a "
               "kind means widening every enemy block in the observation");
 
@@ -138,6 +139,15 @@ enum class MoveName {
   HexTackle1, HexTackle2,     // = Tackle: 5 x 2
   Inflame,      // 12 block and +2 Strength
   Inferno,      // 2 x 6, then the Burns upgrade
+  // The Guardian (bosses.md §2.3). Offensive: Charging Up, Fierce Bash, Vent
+  // Steam, Whirlwind. Defensive: Close Up, Roll Attack, Twin Slam, Whirlwind.
+  ChargingUp,   // 9 block
+  FierceBash,   // 32
+  VentSteam,    // 2 Weak and 2 Vulnerable
+  Whirlwind,    // 5 x 4
+  CloseUp,      // Sharp Hide 3
+  RollAttack,   // 9
+  TwinSlam,     // 8 x 2, and back to offensive mode
 };
 
 struct Move {
@@ -183,6 +193,9 @@ struct Move {
   // in the draw and discard piles, adds 3 Burn+ to the discard pile, and makes
   // this enemy's later Sears add Burn+.
   bool upgrades_burns = false;
+  // The Guardian's Twin Slam: offensive mode before its hits, Sharp Hide
+  // removed after them (TheGuardian.useTwinSmash).
+  bool guardian_offensive_mode = false;
 };
 
 struct MoveTransition {
@@ -296,6 +309,15 @@ struct Enemy {
   // TriggeredAction::Wake action clears this; the requires_asleep guard reads it.
   bool is_asleep = false;
 
+  // The Guardian's Mode Shift (bosses.md §2.3), TheGuardian.java's four
+  // fields. The Mode Shift power is what the player sees; these are what the
+  // switch reads, and the two can disagree (HP lost during Twin Slam's hits
+  // counts here, while the power is not back yet).
+  int mode_shift_threshold = 0;       // dmgThreshold: 30, +10 per shift (0: not the Guardian)
+  int mode_shift_damage = 0;          // dmgTaken: HP lost while open, since the last reset
+  bool guardian_open = false;         // isOpen: offensive mode
+  bool mode_shift_triggered = false;  // closeUpTriggered: the switch is queued
+
   // Thievery (thievery.md): the gold this enemy has stolen, which it gives back
   // if it dies (Looter.die → addStolenGoldToRewards) and keeps if it escapes.
   int stolen_gold = 0;
@@ -338,6 +360,7 @@ Enemy make_beam_sentry(std::mt19937& rng);
 // The Act 1 bosses (bosses.md §2).
 Enemy make_slime_boss(std::mt19937& rng);
 Enemy make_hexaghost(std::mt19937& rng);
+Enemy make_the_guardian(std::mt19937& rng);
 
 // Display name for an enemy kind (ROB-79) — the single source of truth for the
 // TUI. No `default`: adding an EnemyKind is a compile warning until named here,
@@ -369,6 +392,7 @@ inline const char* enemy_name(EnemyKind kind) {
     case EnemyKind::Sentry:        return "Sentry";
     case EnemyKind::SlimeBoss:     return "Slime Boss";
     case EnemyKind::Hexaghost:     return "Hexaghost";
+    case EnemyKind::TheGuardian:   return "The Guardian";
   }
   return "?";
 }

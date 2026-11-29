@@ -59,8 +59,8 @@ std::vector<int> layout() {
 TEST(Layout, TheVersionIsPinnedToTheLayout) {
   // If this fails, the observation or action layout changed. Bump
   // kLayoutVersion (run_obs.h), then re-pin both numbers here, together.
-  EXPECT_EQ(kLayoutVersion, 3);
-  EXPECT_EQ(digest(layout()), 13213983235968530263ull)
+  EXPECT_EQ(kLayoutVersion, 4);
+  EXPECT_EQ(digest(layout()), 3501331632649104408ull)
       << "digest " << digest(layout());
 }
 
@@ -85,6 +85,8 @@ TEST(Layout, TheScalesAreTheRuledConstants) {
             static_cast<float>(kNumCardTypes));  // card ids by the vocabulary
   // The intent's hit count (bosses.md §5).
   EXPECT_EQ(s[CombatEnv::kPlayerObsSize + 3 + CombatEnv::kEnemyStatusSize + 7], 10.0f);
+  // Mode Shift, the eighth enemy power, counts HP (bosses.md §5).
+  EXPECT_EQ(s[CombatEnv::kPlayerObsSize + 3 + kNumDebuffs + 7], 50.0f);
   EXPECT_EQ(s[CombatEnv::kRelicObsIndex], 1.0f);               // held
   EXPECT_EQ(s[CombatEnv::kRelicObsIndex + kNumRelics], 10.0f);  // icon
   EXPECT_EQ(s[RunObs::kPhaseIndex], 1.0f);

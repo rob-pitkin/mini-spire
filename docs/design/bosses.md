@@ -1,7 +1,7 @@
 # The Act 1 bosses (#8)
 
-Status: **agreed (Rob, 2026-11-28: B1–B5 as recommended).** Step 1 is built
-(§8) and step 2 (§9); step 3, the Guardian, is next.
+Status: **built (2026-11-29).** Agreed by Rob 2026-11-28 (B1–B5 as
+recommended). Step 1 is §8, step 2 §9, step 3 §10.
 
 v2-spec §11 step 8, "Bosses → M5: an agent that completes a run". Until now a
 run has ended as a win on leaving floor 15's room, a stand-in that
@@ -235,7 +235,7 @@ Slime Boss. A run that draws Hexaghost or the Guardian still ends on leaving
 floor 15, as every run did before bosses. The draw is already final, so those
 steps only add their fights. This was not in B1–B5; Rob agreed it
 (2026-11-28). `RunBoss.ABossNotBuiltYetEndsTheRunOnTheLastFloor` pins it until step 3
-removes it.
+removes it. (Removed in step 3, §10.)
 
 **Tests that depended on the boss draw, fixed.** These ended a run on the last
 floor and expected a win: `WalkingSkeleton.*`, the path walk, and two RunEnv
@@ -286,4 +286,68 @@ hit count, and the run's boss. C++ 1818/1818, pytest 220/220.
 **Mutation check:** 15 mutations, all caught (scratchpad `sts22/mut8b.py`,
 session 68fe42ba). Only `InflameGivesTwelveBlockAndTwoStrength`, added when
 the mutations were planned, catches Inflame's Strength.
+
+## 10. As built: step 3, the Guardian (2026-11-29)
+
+**What landed:**
+
+- **`make_the_guardian`:** 240 HP, the offensive loop (Charging Up, Fierce
+  Bash, Vent Steam, Whirlwind) and the defensive one (Close Up, Roll Attack,
+  Twin Slam, then Whirlwind).
+- **Mode Shift as `TheGuardian.java` has it.** Four fields on `Enemy`:
+  - the threshold (`dmgThreshold`);
+  - the running count (`dmgTaken`);
+  - open or closed (`isOpen`);
+  - whether the switch is queued (`closeUpTriggered`).
+
+  The `ModeShift` power is what the player sees, and it can disagree with the
+  count.
+  - HP lost while open adds to the count, and takes the same off the power.
+    Blocked damage loses no HP and does not count.
+  - At the threshold, `GuardianDefensiveMode` is queued at the back, so the
+    rest of the card lands first. It removes the power, gives 20 block, raises
+    the threshold by 10, closes, and sets the intent to Close Up. During the
+    Guardian's own turn that overrides the move already rolled, which the turn
+    loop's interrupt check keeps.
+  - Twin Slam opens it before its hits (`GuardianOffensiveMode`). The re-arm
+    is queued behind the hits and the Sharp Hide removal
+    (`GuardianRearmModeShift`): the power at the threshold, the count reset,
+    and the block it had lost. So HP lost to a retaliation during Twin Slam is
+    counted, then discarded by the reset, as in StS.
+- **Sharp Hide:** after an Attack card's own actions, once per card, as
+  THORNS damage. Block takes it and Flame Barrier does not answer it.
+- **Both powers in the observation.**
+  - They are enemy powers 8 and 9.
+  - The player block carries them too, as zeros, because it carries every
+    power by the Power enum's layout contract.
+  - Mode Shift's scale is 50.
+- **The interim ending is gone.** `boss_is_built` and
+  `RunBoss.ABossNotBuiltYetEndsTheRunOnTheLastFloor` are removed. Leaving
+  floor 15 always enters the boss fight (`RunBoss.EveryBossIsFoughtAfterTheLastFloor`).
+- Sizes: `CombatEnv` is 4,437 floats and the run observation 6,813. The
+  action space is unchanged at 8,691. `LAYOUT_VERSION` is 4.
+
+**Found on the way (#73, its own commit):** Flame Barrier and Thorns
+retaliated at the back of the queue, after every remaining hit. StS uses
+`addToTop`, and drops a dying attacker's damage. Hexaghost made this
+observable; ordering-notes.md §26 has the details.
+
+**Tests:**
+
+- 17 in `tests/test_bosses.cc` for the Guardian (`TheGuardian.*` and the run
+  test);
+- 2 for #73 (`Retaliation.*`).
+
+C++ 1836/1836, pytest 220/220.
+
+**Mutation check:** 28 mutations, all caught (scratchpad `sts22/mut8c.py`,
+session 68fe42ba). Two needed the tests changed:
+- A Sharp Hide that fired on Skills was missed: the test's Defend absorbed the
+  3 thorns, so HP never moved. The test now checks the block too.
+- Counting while closed broke 56 unrelated tests. `guardian_open` was also
+  what kept every other enemy out of the count, so a not-the-Guardian check now
+  does that job, and the open check is caught by its own test only.
+
+**Run length:** re-measured in run-env.md §5.2. No truncations in 1,200 runs;
+the longest won run is 255 steps.
 

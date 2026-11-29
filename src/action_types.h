@@ -60,6 +60,12 @@ enum class ActionKind {
   DiscardCard,    // put `card` in the discard pile
   UpgradeBurns,   // Hexaghost's Inferno: Burns in draw and discard -> Burn+,
                   // 3 Burn+ into discard, and actor's Sears add Burn+ after
+  GuardianDefensiveMode,  // the Guardian's Mode Shift ran out: 20 block, the
+                          // threshold +10, intent Close Up (target = slot)
+  GuardianOffensiveMode,  // Twin Slam, before its hits: open again, and the
+                          // re-arm queued at the back (target = slot)
+  GuardianRearmModeShift,  // Mode Shift at the threshold, the count reset, and
+                           // `amount` block lost (target = slot)
   MultiplyStrength,  // Limit Break: player Strength *= amount
   Heal,        // player regains `amount` HP (Reaper)
   GainMaxHp,   // player's max HP rises by `amount`, and current HP with it

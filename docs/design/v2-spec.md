@@ -89,7 +89,7 @@ the observation scaled by default by published constants and
 | `POTIONS` | 33 |
 | `EVENTS` | 25 |
 | `EVENT_OPTIONS` | 56 (§6.3) |
-| **observation** | **6,796 floats** (3.84× v1.0.0's 1,772), of which `CombatEnv`'s is the first 4,420 (`run-env.md` §4.2; +35 with the bosses so far, `bosses.md` §8–9) |
+| **observation** | **6,813 floats** (3.84× v1.0.0's 1,772), of which `CombatEnv`'s is the first 4,437 (`run-env.md` §4.2; 6,761 before the bosses' +52, `bosses.md` §8–10) |
 | **action space** | **8,691** (78% of it the combat card × cost × target block, §6.5; 2,135 before the cost dimension) |
 
 Every one of these is **Act 1-reachable content only** — no reserved indices for
@@ -2179,9 +2179,9 @@ a Linear board disagrees with it, the spec wins.
    (`relic-effects.md` §7), potions 33/33 (`potion-effects.md` §8).
    Events: designed and ruled (`events.md`, 2026-10-22), built in that
    document's five steps (§8 there), all built (2026-11-08).
-8. Bosses → **M5: an agent that completes a run**. In progress
-   (`bosses.md`): the run's boss, the Slime Boss and Hexaghost are built; the
-   Guardian is its step 3.
+8. Bosses → **M5: an agent that completes a run**. Built (`bosses.md`,
+   2026-11-29): the run's boss and all three Act 1 bosses. A run is won by
+   killing the boss on floor 16.
 
 ## 12. Non-termination hazard
 
