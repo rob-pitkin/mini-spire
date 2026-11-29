@@ -421,7 +421,8 @@ PYBIND11_MODULE(_core, m) {
       .value("ShieldGremlin", EnemyKind::ShieldGremlin)
       .value("Lagavulin", EnemyKind::Lagavulin)
       .value("GremlinNob", EnemyKind::GremlinNob)
-      .value("Sentry", EnemyKind::Sentry);
+      .value("Sentry", EnemyKind::Sentry)
+      .value("SlimeBoss", EnemyKind::SlimeBoss);
 
   py::class_<StatePiles>(m, "StatePiles")
       .def_readonly("hand", &StatePiles::hand)
@@ -837,6 +838,11 @@ PYBIND11_MODULE(_core, m) {
   m.def("run_obs_scale", [] { return to_numpy(RunObs::scale()); },
         "RunEnv's fixed per-float scales, CombatEnv's as the prefix. A copy.");
 
+  py::enum_<BossId>(m, "BossId")
+      .value("SlimeBoss", BossId::SlimeBoss)
+      .value("Hexaghost", BossId::Hexaghost)
+      .value("TheGuardian", BossId::TheGuardian);
+
   py::enum_<Phase>(m, "Phase")
       .value("Neow", Phase::Neow)
       .value("Map", Phase::Map)
@@ -893,6 +899,7 @@ PYBIND11_MODULE(_core, m) {
       .def_readonly_static("POTION_REWARDS_INDEX", &RunObs::kPotionRewardsIndex)
       .def_readonly_static("NEOW_INDEX", &RunObs::kNeowIndex)
       .def_readonly_static("CHEST_INDEX", &RunObs::kChestIndex)
+      .def_readonly_static("BOSS_INDEX", &RunObs::kBossIndex)
       .def(
           "reset",
           [](RunEnv& self, uint64_t seed) {
@@ -924,5 +931,6 @@ PYBIND11_MODULE(_core, m) {
       .def_property_readonly("step_cap", &RunEnv::step_cap)
       .def_property_readonly("phase", [](const RunEnv& e) { return e.state().phase; })
       .def_property_readonly("floor", [](const RunEnv& e) { return e.state().floor; })
-      .def_property_readonly("outcome", [](const RunEnv& e) { return e.state().outcome; });
+      .def_property_readonly("outcome", [](const RunEnv& e) { return e.state().outcome; })
+      .def_property_readonly("boss", [](const RunEnv& e) { return e.state().boss; });
 }

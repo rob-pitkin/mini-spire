@@ -49,9 +49,9 @@ TEST(RunObs, TheLayoutIsTheCombatPrefixThenTheRunBlocks) {
                        kMapWidth * kMapHeight * (kNumRoomTypes + 3 + 1) +
                        kMapWidth + kNumEvents + kNumEventOptionIds + 4 * 4 * 4 +
                        kNumCardTypes + kNumRelics + kNumPotions + kNumPotions +
-                       kNumNeowBonuses + kNumNeowDrawbacks + 3;
+                       kNumNeowBonuses + kNumNeowDrawbacks + 3 + kNumBosses;
   EXPECT_EQ(RunObs::kSize, RunObs::kPrefixSize + run_only);
-  EXPECT_EQ(RunObs::kSize, 6761);
+  EXPECT_EQ(RunObs::kSize, 6769);
 }
 
 // ------------------------------------------------------------------ prefix

@@ -37,6 +37,8 @@ enum class EnemyKind {
   Lagavulin,
   GremlinNob,
   Sentry,
+  // Act 1 bosses (docs/design/bosses.md).
+  SlimeBoss,
 };
 
 // Number of enemy kinds. Drives the per-slot one-hot in the observation
@@ -49,8 +51,8 @@ enum class EnemyKind {
 // hand-counted constant is a guess with a number on it, and this project has
 // already shipped one wrong (MoveName was pre-measured at 49 against an actual
 // 54, because the regex matched one enumerator per line).
-inline constexpr int kNumEnemyKinds = 23;
-static_assert(static_cast<int>(EnemyKind::Sentry) == kNumEnemyKinds - 1,
+inline constexpr int kNumEnemyKinds = 24;
+static_assert(static_cast<int>(EnemyKind::SlimeBoss) == kNumEnemyKinds - 1,
               "kNumEnemyKinds is out of step with the EnemyKind enum — adding a "
               "kind means widening every enemy block in the observation");
 
@@ -123,6 +125,10 @@ enum class MoveName {
   // Sentries (ROB-65)
   Beam,  // 9 damage
   Bolt,  // 0 damage, shuffles 2 Dazed into the player's discard
+  // Slime Boss (bosses.md §2.1)
+  GoopSpray,  // 3 Slimed into the player's discard
+  Preparing,  // does nothing
+  Slam,       // 35 damage
 };
 
 // FUTURE: multi-hit moves (Lagavulin's attacks, Hexaghost) need a `hits`
@@ -312,6 +318,8 @@ Enemy make_lagavulin_awake(std::mt19937& rng);
 Enemy make_gremlin_nob(std::mt19937& rng);
 Enemy make_bolt_sentry(std::mt19937& rng);
 Enemy make_beam_sentry(std::mt19937& rng);
+// The Act 1 bosses (bosses.md §2).
+Enemy make_slime_boss(std::mt19937& rng);
 
 // Display name for an enemy kind (ROB-79) — the single source of truth for the
 // TUI. No `default`: adding an EnemyKind is a compile warning until named here,
@@ -341,6 +349,7 @@ inline const char* enemy_name(EnemyKind kind) {
     case EnemyKind::Lagavulin:     return "Lagavulin";
     case EnemyKind::GremlinNob:    return "Gremlin Nob";
     case EnemyKind::Sentry:        return "Sentry";
+    case EnemyKind::SlimeBoss:     return "Slime Boss";
   }
   return "?";
 }

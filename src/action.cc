@@ -1245,6 +1245,12 @@ void fire_one_relic(CombatState& state, HeldRelic& relic, Hook hook,
             break;
           }
 
+          case RelicId::Pantograph:
+            // atBattleStart: a HealAction of 25 when any monster in the room
+            // is a boss (bosses.md §3).
+            if (state.is_boss) push_player_heal(q, kPantographHeal);
+            break;
+
           case RelicId::NeowsLament:
             // atBattleStart, for three combats of any kind: every monster's
             // currentHealth set to 1, max HP untouched, and set directly for
@@ -2720,6 +2726,15 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
       for (Enemy child : children) {
         child.hp = inherited_hp;
         child.max_hp = inherited_hp;
+        // A child that splits again, as the Slime Boss's Large slimes do,
+        // splits at half its NEW max HP: StS's constructor sets the HP
+        // (setHp) and damage() compares against maxHealth / 2. Its own
+        // threshold was computed from the HP it rolled when it was built.
+        for (TriggeredEffect& t : child.triggered_effects) {
+          if (t.trigger == Trigger::HpAtOrBelow && t.move == MoveName::Split) {
+            t.param = child.max_hp / 2;
+          }
+        }
         place_child(state, child);
       }
       break;

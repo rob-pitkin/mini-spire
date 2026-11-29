@@ -362,7 +362,8 @@ With every recommendation below taken:
 | **total** | | **6,761** |
 
 That is 3.82× v1.0.0's 1,772. The prefix is 4,391, and `CombatEnv` grows by
-the 280 relic floats. (Drafted at 8,047, with the sale tag and O4 at 1,080.)
+the 280 relic floats. (Bosses step 1 added 8: the Slime Boss's enemy kind,
+5, and block 16, the boss, 3; 6,769 and `LAYOUT_VERSION` 2, `bosses.md` §8.) (Drafted at 8,047, with the sale tag and O4 at 1,080.)
 
 Not asked again, because it is already settled:
 

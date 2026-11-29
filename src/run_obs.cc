@@ -295,6 +295,8 @@ void RunObs::write(const RunState& run, float* o) {
   if (run.closed_chest) {
     o[kChestIndex + static_cast<int>(*run.closed_chest)] = 1.0f;
   }
+
+  o[kBossIndex + static_cast<int>(run.boss)] = 1.0f;
 }
 
 }  // namespace minispire

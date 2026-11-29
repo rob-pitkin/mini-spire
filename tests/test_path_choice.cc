@@ -132,6 +132,8 @@ int walk_to_the_top(RunState& run) {
     ++floors;
     if (!exit_current_room(run)) break;
   }
+  // Leaving the last floor's room starts the boss fight (bosses.md §3).
+  if (!run.is_terminal() && run.phase == Phase::Combat) exit_current_room(run);
   return floors;
 }
 
@@ -479,12 +481,13 @@ TEST(UnknownRooms, JuzuBraceletLeavesTinyChestsChestAlone) {
 
 TEST(PathChoice, ARunCanBeWalkedFromNeowToTheTop) {
   RunState run = RunState::start(2024);
+  run.boss = BossId::SlimeBoss;  // set, not drawn: the walk ends at its fight
   leave_neow(run);
   const int floors = walk_to_the_top(run);
 
   EXPECT_EQ(run.outcome, Outcome::Won);
   EXPECT_EQ(floors, kMapHeight) << "did not walk every floor";
-  EXPECT_EQ(run.floor, kMapHeight);
+  EXPECT_EQ(run.floor, kMapHeight + 1) << "the boss floor";
 }
 
 TEST(PathChoice, EveryStepOfAWalkedRunWasOnARealEdge) {

@@ -51,15 +51,16 @@ std::vector<int> layout() {
             RunObs::kEventOptionsIndex, RunObs::kQueuedRewardsIndex,
             RunObs::kShopCardsIndex, RunObs::kShopRelicsIndex,
             RunObs::kShopPotionsIndex, RunObs::kPotionRewardsIndex,
-            RunObs::kNeowIndex, RunObs::kChestIndex, RunObs::kSize});
+            RunObs::kNeowIndex, RunObs::kChestIndex, RunObs::kBossIndex,
+            RunObs::kSize});
   return v;
 }
 
 TEST(Layout, TheVersionIsPinnedToTheLayout) {
   // If this fails, the observation or action layout changed. Bump
   // kLayoutVersion (run_obs.h), then re-pin both numbers here, together.
-  EXPECT_EQ(kLayoutVersion, 1);
-  EXPECT_EQ(digest(layout()), 12910097018636444474ull)
+  EXPECT_EQ(kLayoutVersion, 2);
+  EXPECT_EQ(digest(layout()), 8125531035318075649ull)
       << "digest " << digest(layout());
 }
 

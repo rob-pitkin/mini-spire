@@ -396,9 +396,15 @@ struct RunState {
   // map's visited block (v2-spec §5.3 block 14) is this path.
   std::vector<int> path;
 
-  // Terminates after clearing this many floors. Stands in for the Act 1 boss,
-  // which is Phase 7 — a real run ends when the boss dies, not on a count.
+  // The map's last floor. Leaving its room enters the boss fight on the floor
+  // above it (bosses.md §3, Rob B2), and the run is won when the boss dies
+  // (B3). A run whose boss is not built yet still ends here, as a win
+  // (bosses.md §8).
   int final_floor = kMapHeight;
+
+  // The act's boss, drawn at start() and visible from floor 1 (v2-spec §5.10
+  // rule 3, observation block 16).
+  BossId boss = BossId::SlimeBoss;
 
   // The act's map, generated at run start and fixed thereafter.
   Map map;
@@ -610,6 +616,11 @@ struct RunState {
   // the ones the event put on the room first (event_fight_gold and
   // event_fight_relics), paid by end_combat as RewardSource::Event.
   void begin_event_combat(EventEncounter encounter, bool elite_trigger);
+
+  // The boss floor (bosses.md §3): the floor above the map's last, entered on
+  // leaving that floor's room. Fires the room-entry relics (Maw Bank pays in
+  // every room), then the boss fight, which is RewardSource::Boss.
+  void enter_boss_room();
 
   // The run's half of every fight's setup: seeds, deck, HP, relics, potions
   // and gold. begin_combat and begin_event_combat add what the fight is.

@@ -142,16 +142,31 @@ TEST(RunEnv, AStepPaysTheShapingOfItsTwoStates) {
   EXPECT_NEAR(env.reward(), cfg.gamma * after - before, 1e-6);
 }
 
+// The boss fight, built: a 1-HP Slime Boss and a Strike, so the Strike wins
+// the run (bosses.md §3).
+RunState at_the_boss_with_it_at_one_hp() {
+  RunState run = on_the_map();
+  run.floor = kMapHeight;
+  run.boss = BossId::SlimeBoss;
+  run.hp = 80;
+  run.enter_boss_room();
+  run.combat.enemies[0].hp = 1;
+  run.combat.current_hand = {Card{CardId::Strike}};
+  run.combat.character.energy = 3;
+  run.combat.character.hp = 80;
+  return run;
+}
+
+const int kStrike =
+    encode_action(ActionBlock::Combat, static_cast<int>(CardId::Strike), 0, 1);
+
 // Rob S3: Φ stays below the win reward, so the winning step pays.
 TEST(RunEnv, TheWinningStepPaysAPositiveReward) {
   const RunRewardConfig cfg;
-  RunState run = on_the_map();
-  run.floor = kMapHeight;  // the last floor's campfire: leaving it wins
-  run.phase = Phase::Rest;
-  run.hp = 80;
+  RunState run = at_the_boss_with_it_at_one_hp();
   const float before = RunEnv::potential(run, cfg);
   RunEnv env(run, cfg);
-  env.step(encode_action(ActionBlock::RestOption, static_cast<int>(RestOption::Rest)));
+  env.step(kStrike);
   ASSERT_EQ(env.state().outcome, Outcome::Won);
   EXPECT_TRUE(env.terminated());
   EXPECT_EQ(env.raw_reward(), cfg.win_reward);
@@ -179,11 +194,8 @@ TEST(RunEnv, TheLosingStepPaysTheLossRewardLessThePotential) {
 
 // A run that ends on the cap's own step ended; it was not cut off.
 TEST(RunEnv, ARunThatEndsOnTheCapsStepIsNotTruncated) {
-  RunState run = on_the_map();
-  run.floor = kMapHeight;
-  run.phase = Phase::Rest;
-  RunEnv env(run, RunRewardConfig{}, /*step_cap=*/1);
-  env.step(encode_action(ActionBlock::RestOption, static_cast<int>(RestOption::Rest)));
+  RunEnv env(at_the_boss_with_it_at_one_hp(), RunRewardConfig{}, /*step_cap=*/1);
+  env.step(kStrike);
   ASSERT_TRUE(env.terminated());
   EXPECT_FALSE(env.truncated());
   EXPECT_EQ(env.truncations(), 0);

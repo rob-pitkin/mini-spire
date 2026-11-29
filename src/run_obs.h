@@ -110,7 +110,12 @@ struct RunObs {
   static constexpr int kChestIndex = kNeowIndex + kNeowSize;
   static constexpr int kChestSize = 3;
 
-  static constexpr int kSize = kChestIndex + kChestSize;
+  // The act's boss, one-hot over BossId (v2-spec §5.2 block 16): visible from
+  // floor 1, so a human plans the act around it (§5.10 rule 3).
+  static constexpr int kBossIndex = kChestIndex + kChestSize;
+  static constexpr int kBossSize = kNumBosses;
+
+  static constexpr int kSize = kBossIndex + kBossSize;
 
   // Writes `run`'s observation into out[0, kSize).
   static void write(const RunState& run, float* out);
@@ -129,11 +134,12 @@ static_assert(CombatEnv::kChoiceKindScale == kNumChoiceKinds + kNumRunScreenKind
 // The version of the observation and action layouts together (v2-spec §10.4,
 // Rob N4). Reported with every published result. A test pins a digest of every
 // offset and size, so the layout cannot change without this changing too.
-inline constexpr int kLayoutVersion = 1;
+// 2: the Slime Boss's enemy kind and block 16, the boss (bosses.md step 1).
+inline constexpr int kLayoutVersion = 2;
 
-static_assert(RunObs::kPrefixSize == 4391, "the prefix is CombatEnv's 4,391");
-static_assert(RunObs::kSize == 6761,
-              "the run observation is 6,761 floats (run-env.md §4.2). If this "
+static_assert(RunObs::kPrefixSize == 4396, "the prefix is CombatEnv's 4,396");
+static_assert(RunObs::kSize == 6769,
+              "the run observation is 6,769 floats (bosses.md §5). If this "
               "fires, a block changed size: update the design's table too.");
 
 }  // namespace minispire

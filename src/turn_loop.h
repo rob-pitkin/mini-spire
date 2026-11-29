@@ -98,6 +98,9 @@ struct CombatSetup {
   // an elite pool sets it too.
   std::optional<EventEncounter> event_encounter;
   bool elite_trigger = false;
+  // The act's boss fight (bosses.md §3): its encounter, and is_boss, which
+  // Smoke Bomb, Pantograph and Slaver's Collar read.
+  std::optional<BossId> boss;
 };
 
 // Constructs an initial CombatState (ROB-66): seeded RNG, the character at the

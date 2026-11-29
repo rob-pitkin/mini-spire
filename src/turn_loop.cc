@@ -1331,15 +1331,20 @@ CombatState start_combat(CombatSetup setup) {
   // is always zero. Slaver's Collar needs to know the fight's kind, which only
   // the setup has — CombatState does not record it.
   state.is_elite = setup.pool == EncounterPool::Elite || setup.elite_trigger;
+  state.is_boss = setup.boss.has_value();
+  // Slaver's Collar: "During Boss and Elite combats".
   state.character.energy_per_turn =
-      IRONCLAD_ENERGY_PER_TURN + relic_bonus_energy(state, state.is_elite);
+      IRONCLAD_ENERGY_PER_TURN +
+      relic_bonus_energy(state, state.is_elite || state.is_boss);
   state.character.energy = state.character.energy_per_turn;
 
   // Sample the encounter, or build the one an event chose (each enemy primed
   // with its turn-1 intent).
-  state.enemies = setup.event_encounter
-                      ? make_event_encounter(*setup.event_encounter, state.rng)
-                      : sample_encounter(setup.pool, state.rng);
+  state.enemies =
+      setup.boss ? make_boss_encounter(*setup.boss, state.rng)
+      : setup.event_encounter
+          ? make_event_encounter(*setup.event_encounter, state.rng)
+          : sample_encounter(setup.pool, state.rng);
 
   // Shuffle the given deck into the draw pile.
   state.draw_pile = std::move(setup.deck);

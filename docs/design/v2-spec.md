@@ -67,7 +67,7 @@ it exists. Sections not listed here have no code behind them yet.
 | 4.2 | potion drops, elite relics, treasure chests | ✅ `run_state.cc` |
 | 4.3 | shops: 5 class cards + 2 colorless + 3 relics + 3 potions, pricing, sale slot, removal | ✅ **complete** — the colorless slots landed with the colorless card effects |
 | 5.1 | `RelicId` (140) and `PotionId` (33) vocabularies | ✅ `relic.{h,cc}`, `potion.{h,cc}` |
-| 3.0.1 | relics/potions as first-class `CombatState` | ✅ held, observed and usable; relic effects 138/140 (`relic-effects.md` §7), potion effects 33/33 (`potion-effects.md` §8 steps 1–6; the TUI belt is step 7) |
+| 3.0.1 | relics/potions as first-class `CombatState` | ✅ held, observed and usable; relic effects 139/140 (`relic-effects.md` §7), potion effects 33/33 (`potion-effects.md` §8 steps 1–6; the TUI belt is step 7) |
 | 4.4 | Neow | ✅ `src/neow.{h,cc}`, `RunState::choose_neow_blessing` (task #64, `neow.md`) |
 | 4 | the treasure room's closed chest (Cursed Key) | ✅ `RunState::open_treasure_chest` / `leave_chest_closed` (task #55, `treasure-room.md`) |
 | 8 | rest sites (rest / smith) | ✅ `run_state.cc` |
@@ -89,7 +89,7 @@ the observation scaled by default by published constants and
 | `POTIONS` | 33 |
 | `EVENTS` | 25 |
 | `EVENT_OPTIONS` | 56 (§6.3) |
-| **observation** | **6,761 floats** (3.82× v1.0.0's 1,772), of which `CombatEnv`'s is the first 4,391 (`run-env.md` §4.2) |
+| **observation** | **6,769 floats** (3.82× v1.0.0's 1,772), of which `CombatEnv`'s is the first 4,396 (`run-env.md` §4.2; +8 with the Slime Boss, `bosses.md` §8) |
 | **action space** | **8,661** (78% of it the combat card × cost × target block, §6.5; 2,135 before the cost dimension) |
 
 Every one of these is **Act 1-reachable content only** — no reserved indices for
@@ -2174,11 +2174,13 @@ a Linear board disagrees with it, the spec wins.
    design was built around). ⚠️ Lift/Toke/Dig need relics.
 7. Shops ✅ — all 14 slots stock, including the 2 colorless ones, which waited
    on the colorless card effects (`colorless-effects.md`). Relic and potion
-   effects are the remainder of this step: relics 138/140
+   effects are the remainder of this step: relics 139/140
    (`relic-effects.md` §7), potions 33/33 (`potion-effects.md` §8).
    Events: designed and ruled (`events.md`, 2026-10-22), built in that
    document's five steps (§8 there), all built (2026-11-08).
-8. Bosses → **M5: an agent that completes a run**.
+8. Bosses → **M5: an agent that completes a run**. In progress
+   (`bosses.md`): the run's boss and the Slime Boss are built; Hexaghost and
+   the Guardian are its steps 2 and 3.
 
 ## 12. Non-termination hazard
 

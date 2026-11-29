@@ -172,6 +172,8 @@ inline constexpr int kMawBankUsedUp = -2;
 // counter counts them down, and at 0 StS sets it to -2 and greys the relic.
 inline constexpr int kNeowsLamentCombats = 3;
 inline constexpr int kNeowsLamentUsedUp = -2;
+// Pantograph: HP healed at the start of a boss fight (Pantograph.atBattleStart).
+inline constexpr int kPantographHeal = 25;
 
 // Meal Ticket heals this much on entering a SHOP, and only a shop.
 inline constexpr int kMealTicketHeal = 15;

@@ -46,6 +46,8 @@ enum class RngStream : uint32_t {
   Neow,           // NeowEvent.rng: the four blessings, Neow's card rewards,
                   // its rare card and transforms. One generator for the room,
                   // index 0 (neow.md N3)
+  Boss,           // the act's boss, drawn once at RunState::start (bosses.md,
+                  // Rob B1): StS shuffles the three on monsterRng
 
   // APPEND ONLY. A stream's position is baked into every seed derived from it,
   // so inserting a value in the middle silently changes every run.

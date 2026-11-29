@@ -1055,4 +1055,51 @@ Enemy make_beam_sentry(std::mt19937& rng) {
   return make_sentry(rng, MoveName::Beam);
 }
 
+Enemy make_slime_boss(std::mt19937& rng) {
+  // SlimeBoss.java at A0 (bosses.md §2.1): 140 HP. Goop Spray, Preparing,
+  // Slam, repeated from turn 1. When a hit leaves it at or below half its max
+  // HP the intent becomes Split (its damage() override), and the Split spawns a
+  // Spike Slime (L) and an Acid Slime (L), each at its current HP as both
+  // current and max HP. They are ordinary Large slimes and split again.
+  Enemy e;
+  e.kind = EnemyKind::SlimeBoss;
+  e.max_hp = 140;
+  e.hp = e.max_hp;
+  e.current_block = 0;
+
+  e.moves = {
+      {MoveName::GoopSpray,
+       {MoveName::GoopSpray, 0, 0, {}, {},
+        {CardId::Slimed, CardId::Slimed, CardId::Slimed}}},
+      {MoveName::Preparing, {MoveName::Preparing, 0, 0, {}}},
+      {MoveName::Slam, {MoveName::Slam, 35, 0, {}}},
+  };
+  Move split{MoveName::Split, 0, 0, {}};
+  split.splits = true;
+  e.moves[MoveName::Split] = split;
+
+  // A fixed cycle: every transition is certain.
+  e.transitions = {
+      {{MoveName::GoopSpray, 1}, {{MoveName::Preparing, 1.0f}}},
+      {{MoveName::Preparing, 1}, {{MoveName::Slam, 1.0f}}},
+      {{MoveName::Slam, 1}, {{MoveName::GoopSpray, 1.0f}}},
+  };
+
+  // currentHealth <= maxHealth / 2.0f, which for an integer HP is the floor.
+  e.triggered_effects.push_back({.trigger = Trigger::HpAtOrBelow,
+                                 .action = TriggeredAction::RewriteIntent,
+                                 .param = e.max_hp / 2,
+                                 .move = MoveName::Split});
+  // StS spawns the Spike Slime first (SlimeBoss.takeTurn), then the Acid.
+  e.split_children = {make_spike_slime_l(rng), make_acid_slime_l(rng)};
+
+  // getMove's firstTurn: Goop Spray.
+  e.first_turn_move = std::nullopt;
+  e.last_move = MoveName::GoopSpray;
+  e.consecutive_count = 1;
+
+  validate_transitions(e);
+  return e;
+}
+
 }  // namespace minispire

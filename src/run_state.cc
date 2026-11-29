@@ -120,6 +120,13 @@ RunState RunState::start(uint64_t run_seed) {
   // Neow (neow.md §5): the run opens on the four blessings. NeowEvent seeds
   // its generator from the run seed when the screen comes up, and nothing
   // before it draws on that stream, so rolling them here is the same.
+  // The act's boss (Rob B1): StS shuffles the three once all have been seen,
+  // which is a uniform pick. Its own stream, so no other draw moves.
+  {
+    std::mt19937 boss_rng = make_stream(run_seed, RngStream::Boss);
+    run.boss = static_cast<BossId>(
+        std::uniform_int_distribution<int>(0, kNumBosses - 1)(boss_rng));
+  }
   run.neow_rng = make_stream(run_seed, RngStream::Neow);
   const std::array<NeowBlessing, kNumNeowSlots> blessings =
       roll_neow_blessings(run.neow_rng);
@@ -2331,6 +2338,26 @@ void RunState::begin_combat(EncounterPool pool) {
                                                : RewardSource::Monster;
 }
 
+void RunState::enter_boss_room() {
+  ++floor;
+  // What enter_room does for every room. The boss floor is not on the map, so
+  // it has no RoomType; RoomType::None fires only the relics that pay in any
+  // room (Maw Bank).
+  current_room = RoomType::None;
+  fought_in_this_room = false;
+  last_room_was_shop = false;
+  event = EventState{};
+  fire_room_entry_relics(RoomType::None, false);
+
+  CombatSetup setup = combat_setup();
+  setup.boss = boss;
+  combat = start_combat(std::move(setup));
+  in_combat = true;
+  fought_in_this_room = true;
+  phase = Phase::Combat;
+  combat_source = RewardSource::Boss;
+}
+
 void RunState::begin_event_combat(EventEncounter encounter,
                                   bool elite_trigger) {
   CombatSetup setup = combat_setup();
@@ -2410,9 +2437,11 @@ void RunState::end_combat() {
   event_fight_relics.clear();
 
   if (hp <= 0) {
-    // Losing is terminal for the run, and it is the only terminal condition
-    // that exists today: winning needs an Act 1 boss to kill (Phase 7).
     outcome = Outcome::Lost;
+  } else if (combat_source == RewardSource::Boss) {
+    // The boss is dead: the run is won (Rob B3). v2.0.0 ends at the Act 1
+    // boss, so there is no boss reward, relic or Act 2 (v2-spec §1, §9).
+    outcome = Outcome::Won;
   } else {
     phase = Phase::Reward;
 
@@ -2707,8 +2736,13 @@ void RunState::leave_room() {
   }
 
   if (floor >= final_floor) {
-    // Stands in for killing the Act 1 boss. Replaced in Phase 7 by the boss
-    // actually dying; a floor count is not a win condition in Slay the Spire.
+    // The map is done: the boss is next, with no decision to make (Rob B2).
+    if (floor == final_floor && boss_is_built(boss)) {
+      enter_boss_room();
+      return;
+    }
+    // A boss not built yet: the run ends here, as it did before bosses
+    // (bosses.md §8). Steps 2 and 3 remove this.
     outcome = Outcome::Won;
     return;
   }

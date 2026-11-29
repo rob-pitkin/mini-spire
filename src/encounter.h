@@ -41,4 +41,17 @@ enum class EventEncounter : uint8_t {
 std::vector<Enemy> make_event_encounter(EventEncounter encounter,
                                         std::mt19937& rng);
 
+// The Act 1 bosses (docs/design/bosses.md), in v2-spec §5.2 block 16's order.
+// The run picks one at its start (Rob B1).
+enum class BossId : uint8_t { SlimeBoss, Hexaghost, TheGuardian };
+inline constexpr int kNumBosses = 3;
+
+// Whether the boss's fight exists yet. The bosses are built one per step
+// (bosses.md §6, Rob B5); a run whose boss is not built still ends on leaving
+// floor 15, as every run did before (bosses.md §8).
+bool boss_is_built(BossId boss);
+
+// The boss fight's enemies. Only a built boss may be asked for.
+std::vector<Enemy> make_boss_encounter(BossId boss, std::mt19937& rng);
+
 }  // namespace minispire

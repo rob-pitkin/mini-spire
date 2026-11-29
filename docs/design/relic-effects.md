@@ -252,10 +252,11 @@ per §1.
 
 ---
 
-## 7. Status: 138 of 140 wired
+## 7. Status: 139 of 140 wired
 
-The 2 not wired, enumerated against the `RelicId` enum on 2026-11-27 (not
-estimated): Pantograph; Frozen Eye. Neow's Lament shipped with Neow
+The 1 not wired, enumerated against the `RelicId` enum on 2026-11-28 (not
+estimated): Frozen Eye, excluded by design. Pantograph shipped with the first
+boss (`bosses.md` §3, task #8). Neow's Lament shipped with Neow
 (`neow.md` §2.4, task #64). Orrery and Dolly's Mirror
 shipped with §6.31 (task #65). The table below groups them by blocker. Ssserpent Head, Face of Cleric
 and N'loth's Hungry Face shipped with events step 1 (`events.md` §10; task
@@ -293,10 +294,8 @@ tree appears only on a comment line, so the discrepancy is not comment noise.
 One of the two counts used a different rule and neither recorded which, which is
 the whole argument for pinning the command here.
 
-The 2 remaining are not one backlog. **Pantograph waits on a boss
-encounter**, an engine piece that has nothing to do with relics, and Frozen Eye
-is excluded by design. The struck rows below are blockers already
-cleared:
+The one remaining, Frozen Eye, is excluded by design. The struck rows below
+are blockers already cleared:
 
 | blocker | relics waiting | note |
 |---|---|---|
@@ -310,7 +309,7 @@ cleared:
 | ~~**Reachable, not wired**~~ | ~~Face of Cleric, N'loth's Hungry Face~~ | ✅ **wired** with events step 1 (Rob, 2026-11-07), since Face Trader gives them. Face of Cleric: `onVictory`, +1 Max HP through `GainMaxHp` on the combat-end hook, so its heal passes Magic Flower and a Smoke Bomb escape counts (`escape()` reaches `endBattle`). N'loth's Hungry Face: counter 1; `onChestOpenAfter` takes the FIRST relic on the chest's list (`removeOneRelicFromRewards`), which with Matryoshka is Matryoshka's, then it is spent. Nothing is drawn differently, so the chest's stream is unchanged |
 | **Excluded by design** | Frozen Eye | not in any pool: it reveals draw-pile order, which nothing can show (`v2-spec.md` §9). Missing from this table until the 2026-10-18 recount |
 | ~~**Hooks not yet wired**~~ | ~~Gremlin Horn (EnemyDeath), Hand Drill (BlockBroken), Sundial + The Abacus (Shuffle)~~ | ✅ **done** (§6.10). All three hooks now fire and all four relics are wired. **Toy Ornithopter + Sacred Bark** still wait on PotionDrunk, which needs potions to be drinkable — moved to the potions row. |
-| **No boss encounter** | Pantograph | heals only at the start of a boss fight |
+| ~~**No boss encounter**~~ | ~~Pantograph~~ | ✅ **wired** with the Slime Boss (2026-11-28, `bosses.md` §3): `atBattleStart`, a HealAction of 25 when any monster in the room is a boss |
 | ~~**Needs a choice screen**~~ | ~~Gambling Chip~~, ~~Empty Cage~~, ~~Astrolabe~~, ~~Pandora's Box~~, ~~Tiny House's card reward~~ | all pause for player input. ✅ **Tiny House's card reward** shipped with Neow (2026-11-27, `neow.md` §2.3): Neow's room rolls it at 3/37, and it waits on the card reward screen. ✅ **Empty Cage, Astrolabe and Pandora's Box wired** (2026-10-18, §6.30) on the run-layer deck choice with new Remove and Transform purposes; Pandora's Box turned out to need no choice at all. Calling Bell moved to the curse row. ✅ **Gambling Chip wired** with potion step 2 (2026-10-10): it is Gambler's Brew's discard-any-then-draw choice on turn 1's post-draw hook (`potion-effects.md` §5.7), and it left `v2-spec.md` §9's divergence table. Tiny House is the one relic that is half wired: its other four payouts shipped in §6.14, and its card reward did not (§6.14 explains why that half was missed). **A run-layer deck choice now exists** (§6.23, `pending_deck_choices`) — Empty Cage (remove 2) and Astrolabe (transform 3) need a new purpose on it, not a new mechanism |
 | ~~**Nothing blocking**~~ | **0** — ✅ **cleared.** The `~` this row once carried was drifting: it read ~20 and then ~18 by subtracting shipped relics from a figure nobody had recounted, and the enumeration was 17 the whole time. All 17 shipped: Juzu Bracelet and Tiny Chest in §6.18, the three Eggs in §6.19, Matryoshka and Ancient Tea Set in §6.20, Chemical X and Pocketwatch in §6.21, Dead Branch in §6.22, the three Bottled relics in §6.23, Singing Bowl and Wing Boots in §6.25, Unceasing Top in §6.26, Snecko Eye in §6.28 (on the cost layers of §6.27). Every remaining relic waits on another row | ⚠️ **the "~25" here was an undercount** (corrected 2026-09-20): classifying all 66 then-remaining against the blocker rows left ~42 with nothing blocking them. 6 shipped in §6.11, 5 in §6.12, and Maw Bank, Meal Ticket, Ceramic Fish, Old Coin and Tiny House in §6.14. The Bottled relics did need a card-selection screen at pickup, which §6.23 built; the Eggs did not (§6.19). **Magic Flower needs no funnel** — it is combat-only, and `heal_player` is already the single combat heal path (§6.14 retracts the earlier claim) |
 | ~~**Needs an HP-threshold detector**~~ | ~~Red Skull~~ | ✅ **done** (2026-10-18, §6.29): a bloodied flag kept by the HP write functions, the revive heal included, with the Strength change queued to resolve next |

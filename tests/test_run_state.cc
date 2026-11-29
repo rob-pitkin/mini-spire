@@ -483,16 +483,20 @@ TEST(CardReward, IsDeterministicPerFloor) {
 // §11 step 4: three fights, a card reward between each, terminating after N
 // floors. The whole loop end to end — which is the point of the slice, since it
 // proves the architecture before four more features are built on it.
+// The boss follows the last floor (bosses.md §3); it is set, not drawn, so the
+// walk does not depend on which boss a seed picks.
 TEST(WalkingSkeleton, ThreeFightsWithRewardsCompletesARun) {
   RunState run = RunState::start(2024);
   run.final_floor = 3;
+  run.boss = BossId::SlimeBoss;
 
   int fights = 0;
   int rewards_taken = 0;
   const size_t deck_at_start = run.master_deck.size();
 
   while (!run.is_terminal()) {
-    run.advance_to_next_floor(EncounterPool::Weak);
+    // The boss fight starts on its own when the last floor's room is left.
+    if (run.phase != Phase::Combat) run.advance_to_next_floor(EncounterPool::Weak);
     ASSERT_EQ(run.phase, Phase::Combat);
     ++fights;
 
@@ -508,10 +512,10 @@ TEST(WalkingSkeleton, ThreeFightsWithRewardsCompletesARun) {
   }
 
   EXPECT_EQ(run.outcome, Outcome::Won);
-  EXPECT_EQ(fights, 3);
+  EXPECT_EQ(fights, 4) << "three floors, then the boss";
   EXPECT_EQ(rewards_taken, 3) << "the last floor's reward is still offered";
-  EXPECT_EQ(run.master_deck.size(), deck_at_start + 3);
-  EXPECT_EQ(run.floor, 3);
+  EXPECT_EQ(run.master_deck.size(), deck_at_start + 3) << "the boss pays nothing";
+  EXPECT_EQ(run.floor, 4) << "the boss floor";
 }
 
 TEST(WalkingSkeleton, DyingMidRunEndsItWithoutAReward) {
@@ -532,9 +536,10 @@ TEST(WalkingSkeleton, DyingMidRunEndsItWithoutAReward) {
 TEST(WalkingSkeleton, EveryDraftedCardGetsItsOwnIdentity) {
   RunState run = RunState::start(7);
   run.final_floor = 3;
+  run.boss = BossId::SlimeBoss;
 
   while (!run.is_terminal()) {
-    run.advance_to_next_floor(EncounterPool::Weak);
+    if (run.phase != Phase::Combat) run.advance_to_next_floor(EncounterPool::Weak);
     run.combat.character.hp = std::max(1, run.combat.character.hp - 5);
     run.end_combat();
     if (run.is_terminal()) break;
@@ -552,9 +557,10 @@ TEST(WalkingSkeleton, AWholeRunIsReproducibleFromItsSeed) {
   auto play = [](uint64_t seed) {
     RunState run = RunState::start(seed);
     run.final_floor = 3;
+    run.boss = BossId::SlimeBoss;
     std::vector<int> trace;
     while (!run.is_terminal()) {
-      run.advance_to_next_floor(EncounterPool::Weak);
+      if (run.phase != Phase::Combat) run.advance_to_next_floor(EncounterPool::Weak);
       for (const Card& c : run.combat.draw_pile)
         trace.push_back(static_cast<int>(c.card_id));
       run.combat.character.hp = std::max(1, run.combat.character.hp - 5);
