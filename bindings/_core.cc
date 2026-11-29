@@ -231,6 +231,7 @@ PYBIND11_MODULE(_core, m) {
       .value("SearingBlowPlus", CardId::SearingBlowPlus)
       .value("Wound", CardId::Wound)
       .value("Burn", CardId::Burn)
+      .value("BurnPlus", CardId::BurnPlus)
       .value("WildStrike", CardId::WildStrike)
       .value("WildStrikePlus", CardId::WildStrikePlus)
       .value("PowerThrough", CardId::PowerThrough)
@@ -422,7 +423,8 @@ PYBIND11_MODULE(_core, m) {
       .value("Lagavulin", EnemyKind::Lagavulin)
       .value("GremlinNob", EnemyKind::GremlinNob)
       .value("Sentry", EnemyKind::Sentry)
-      .value("SlimeBoss", EnemyKind::SlimeBoss);
+      .value("SlimeBoss", EnemyKind::SlimeBoss)
+      .value("Hexaghost", EnemyKind::Hexaghost);
 
   py::class_<StatePiles>(m, "StatePiles")
       .def_readonly("hand", &StatePiles::hand)

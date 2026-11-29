@@ -151,12 +151,13 @@ enum class CardId {
   // Status cards added by the player's own cards (Wild Strike, Power Through,
   // Reckless Charge, Immolate). Unplayable, like Slimed/Dazed.
   //
-  // No Burn+ here: it exists in StS only through relic/curse upgrade paths we
-  // don't model, and nothing in this engine can generate one (Immolate adds
-  // the base Burn, and Status cards are not upgradable). An unreachable CardId
-  // would still cost 5 action indices and 4 obs floats.
+  // Burn+ is Hexaghost's (bosses.md §2.2): Inferno upgrades the Burns in the
+  // draw and discard piles and adds three, and later Sears add it. It is not
+  // in CARD_UPGRADES, so nothing else upgrades a Burn: StS's canUpgrade is
+  // false for Status cards, and only BurnIncreaseAction calls upgrade().
   Wound,
   Burn,
+  BurnPlus,
   // Cards that add a Status card, or a copy of themselves, to a pile.
   WildStrike,
   WildStrikePlus,
@@ -372,7 +373,7 @@ enum class CardId {
 // lockstep — a static_assert in combat_env.cc enforces the count matches.
 // 189 Ironclad (v1.0.0) + 70 colorless + 11 curses = 270, which is the figure
 // §5.1 commits to and the width the v2 action space is sized against.
-inline constexpr int kNumCardTypes = 270;
+inline constexpr int kNumCardTypes = 271;  // 270 until Burn+ (bosses.md §5)
 
 // A card's inherent StS type. This is a real property, NOT inferable from
 // damage/block: an Attack can gain block (Body Slam) and a Skill can deal
@@ -1497,6 +1498,8 @@ inline const std::unordered_map<CardId, CardData> CARD_DATABASE = {
     {CardId::Wound, {"Wound", 0, 0, 1, 0, CardTarget::None, {}, {}, CardType::Status, /*exhaust=*/false, /*ethereal=*/false, /*unplayable=*/true}},
     // Burn: 2 damage at end of turn while in hand, then discards normally.
     {CardId::Burn, {"Burn", 0, 0, 1, 0, CardTarget::None, {}, {}, CardType::Status, false, false, /*unplayable=*/true, 0, 0, 0, false, DamageRule::Normal, 0, 1, false, false, false, false, false, false, ChoiceKind::None, false, 1, 0, /*end_of_turn_damage_in_hand=*/2}},
+    // Burn.upgrade(): upgradeMagicNumber(2), so 4 at the end of the turn.
+    {CardId::BurnPlus, {"Burn+", 0, 0, 1, 0, CardTarget::None, {}, {}, CardType::Status, false, false, /*unplayable=*/true, 0, 0, 0, false, DamageRule::Normal, 0, 1, false, false, false, false, false, false, ChoiceKind::None, false, 1, 0, /*end_of_turn_damage_in_hand=*/4}},
     // --- Cards that generate other cards. Where the generated card lands is
     // card-specific in StS and materially different (see GeneratedPile).
     // Wild Strike: 12 damage, SHUFFLE a Wound into the draw pile.

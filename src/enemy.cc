@@ -1102,4 +1102,65 @@ Enemy make_slime_boss(std::mt19937& rng) {
   return e;
 }
 
+Enemy make_hexaghost(std::mt19937& /*rng*/) {
+  // Hexaghost.java at A0 (bosses.md §2.2): 250 HP. Activate, then Divider, then
+  // a 7-move loop: Sear, Tackle, Sear, Inflame, Tackle, Sear, Inferno. Every
+  // transition is certain, so the fight draws nothing for its moves.
+  Enemy e;
+  e.kind = EnemyKind::Hexaghost;
+  e.max_hp = 250;
+  e.hp = e.max_hp;
+  e.current_block = 0;
+
+  Move activate{MoveName::HexActivate, 0, 0, {}};
+  activate.sets_divider_damage = true;
+  // The damage is set when Activate resolves; until then Divider has none.
+  Move divider{MoveName::Divider, 0, 0, {}};
+  divider.hits = 6;
+  auto sear = [](MoveName name) {
+    return Move{name, 6, 0, {}, {}, {CardId::Burn}};
+  };
+  auto tackle = [](MoveName name) {
+    Move m{name, 5, 0, {}};
+    m.hits = 2;
+    return m;
+  };
+  Move inflame{MoveName::Inflame, 0, 12, {},
+               {{Power::Strength, 2, Target::Enemy}}};
+  Move inferno{MoveName::Inferno, 2, 0, {}};
+  inferno.hits = 6;
+  inferno.upgrades_burns = true;
+
+  e.moves = {
+      {MoveName::HexActivate, activate}, {MoveName::Divider, divider},
+      {MoveName::Sear1, sear(MoveName::Sear1)},
+      {MoveName::Sear2, sear(MoveName::Sear2)},
+      {MoveName::Sear3, sear(MoveName::Sear3)},
+      {MoveName::HexTackle1, tackle(MoveName::HexTackle1)},
+      {MoveName::HexTackle2, tackle(MoveName::HexTackle2)},
+      {MoveName::Inflame, inflame}, {MoveName::Inferno, inferno},
+  };
+  auto then = [](MoveName next) {
+    return std::vector<MoveTransition>{{next, 1.0f}};
+  };
+  e.transitions = {
+      {{MoveName::HexActivate, 1}, then(MoveName::Divider)},
+      {{MoveName::Divider, 1}, then(MoveName::Sear1)},
+      {{MoveName::Sear1, 1}, then(MoveName::HexTackle1)},
+      {{MoveName::HexTackle1, 1}, then(MoveName::Sear2)},
+      {{MoveName::Sear2, 1}, then(MoveName::Inflame)},
+      {{MoveName::Inflame, 1}, then(MoveName::HexTackle2)},
+      {{MoveName::HexTackle2, 1}, then(MoveName::Sear3)},
+      {{MoveName::Sear3, 1}, then(MoveName::Inferno)},
+      {{MoveName::Inferno, 1}, then(MoveName::Sear1)},
+  };
+
+  e.first_turn_move = std::nullopt;
+  e.last_move = MoveName::HexActivate;
+  e.consecutive_count = 1;
+
+  validate_transitions(e);
+  return e;
+}
+
 }  // namespace minispire

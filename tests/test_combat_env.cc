@@ -202,9 +202,10 @@ TEST(CombatEnv, ObsBufferIsKObsSize) {
                        CombatEnv::kPileObsSize + 1 + CombatEnv::kChoiceObsSize +
                        CombatEnv::kPotionObsSize + CombatEnv::kRelicObsSize;
   EXPECT_EQ(env.obs().size(), static_cast<std::size_t>(expected));
-  // 4,396 since the Slime Boss's enemy kind (bosses.md §5); 4,391 with the
-  // relic blocks (run-env.md §4), 4,111 before them.
-  EXPECT_EQ(CombatEnv::kObsSize, 4396);
+  // 4,420 since Hexaghost, the intent's hit count and Burn+; 4,396 with the
+  // Slime Boss's enemy kind (bosses.md §5); 4,391 with the relic blocks
+  // (run-env.md §4), 4,111 before them.
+  EXPECT_EQ(CombatEnv::kObsSize, 4420);
 }
 
 TEST(CombatEnv, ActionMaskIsKNumActions) {
@@ -217,7 +218,7 @@ TEST(CombatEnv, ActionMaskIsKNumActions) {
   // end-turn-as-size-minus-one bug happened.
   EXPECT_EQ(env.action_mask().size(),
             static_cast<std::size_t>(minispire::kTotalActions));
-  EXPECT_EQ(minispire::kTotalActions, 8661);
+  EXPECT_EQ(minispire::kTotalActions, 8691);
 }
 
 TEST(CombatEnv, EndTurnAlwaysLegalAfterReset) {

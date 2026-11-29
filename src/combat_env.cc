@@ -285,11 +285,16 @@ void CombatEnv::write_obs(const CombatState& state, float* o) {
         // A move that shuffles a status card in reads as a debuff intent, per
         // the same ruling: the player is told the Slimed is coming.
         if (!m.adds_to_discard.empty()) debuffs_player = true;
+        // Inferno's Burn+ come from its BurnIncreaseAction, not a card list,
+        // and StS shows it as an attack-debuff intent.
+        if (m.upgrades_burns) debuffs_player = true;
 
         o[base + kIntentOff + 3] = buffs_self ? 1.0f : 0.0f;
         o[base + kIntentOff + 4] = debuffs_player ? 1.0f : 0.0f;
         o[base + kIntentOff + 5] = m.escapes ? 1.0f : 0.0f;
         o[base + kIntentOff + 6] = m.splits ? 1.0f : 0.0f;
+        o[base + kIntentOff + 7] =
+            is_attacking ? static_cast<float>(m.hits) : 0.0f;
       }
     }
 
@@ -451,7 +456,8 @@ std::array<float, CombatEnv::kObsSize> CombatEnv::obs_scale() {
     s[base + 1] = 250.0f;
     s[base + 2] = 100.0f;
     set(base + 3, kEnemyStatusSize, 10.0f);
-    s[base + 3 + kEnemyStatusSize + 1] = 50.0f;
+    s[base + 3 + kEnemyStatusSize + 1] = 50.0f;  // damage per hit
+    s[base + 3 + kEnemyStatusSize + 7] = 10.0f;  // hits (Divider's and Inferno's 6)
   }
   // --- piles and the hand's cost planes: counts ---
   set(kPlayerObsSize + kMaxEnemies * kEnemyObsStride, kPileObsSize, 10.0f);

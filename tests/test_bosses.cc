@@ -123,6 +123,183 @@ TEST(SlimeBoss, ItsSlimesTakeItsHpAndSplitAtHalfOfIt) {
   EXPECT_EQ(s.outcome, Outcome::InProgress);
 }
 
+// -------------------------------------------------------------- Hexaghost
+
+// End the player's turn, so the enemy acts. The hand is discarded as usual,
+// so a Burn drawn into it stays in the fight.
+void enemy_turn(CombatState& s) { ASSERT_TRUE(apply_action(s, kEndTurnAction)); }
+
+int count_everywhere(const CombatState& s, CardId id) {
+  return count_in(s.draw_pile, id) + count_in(s.discard_pile, id) +
+         count_in(s.current_hand, id);
+}
+
+TEST(Hexaghost, IsTheA0Boss) {
+  std::mt19937 rng(1);
+  const Enemy e = make_hexaghost(rng);
+  EXPECT_EQ(e.kind, EnemyKind::Hexaghost);
+  EXPECT_EQ(e.max_hp, 250);
+  EXPECT_EQ(*e.last_move, MoveName::HexActivate);
+  EXPECT_EQ(e.moves.at(MoveName::HexActivate).damage, 0) << "Activate does nothing";
+}
+
+// Activate, Divider, then Sear, Tackle, Sear, Inflame, Tackle, Sear, Inferno,
+// and the loop again.
+TEST(Hexaghost, ActivateDividerThenItsSevenMoveLoop) {
+  std::mt19937 rng(2);
+  CombatState s = against(make_hexaghost(rng));
+  const MoveName expected[] = {
+      MoveName::HexActivate, MoveName::Divider,    MoveName::Sear1,
+      MoveName::HexTackle1,  MoveName::Sear2,      MoveName::Inflame,
+      MoveName::HexTackle2,  MoveName::Sear3,      MoveName::Inferno,
+      MoveName::Sear1};
+  for (MoveName move : expected) {
+    ASSERT_EQ(*s.enemies[0].last_move, move);
+    enemy_turn(s);
+  }
+}
+
+// Divider's damage per hit is the player's HP when Activate resolves, / 12
+// + 1, hit six times.
+TEST(Hexaghost, DividerIsSetFromTheHpAtActivateAndHitsSixTimes) {
+  std::mt19937 rng(3);
+  CombatState s = against(make_hexaghost(rng));
+  s.character.max_hp = 100;
+  s.character.hp = 50;
+  enemy_turn(s);  // Activate
+  ASSERT_EQ(*s.enemies[0].last_move, MoveName::Divider);
+  EXPECT_EQ(s.enemies[0].moves.at(MoveName::Divider).damage, 50 / 12 + 1);
+  s.character.hp = 90;  // HP changing now does not move it
+  enemy_turn(s);        // Divider: 6 x 5
+  EXPECT_EQ(s.character.hp, 90 - 6 * 5);
+}
+
+// Each hit is its own DamageAction: Strength adds to every hit, and the
+// player's Vulnerable rounds down per hit, so 2 hits of 7 under Vulnerable
+// are 2 x 10, not 21.
+TEST(Hexaghost, EveryHitOfAMultiHitIsComputedOnItsOwn) {
+  std::mt19937 rng(4);
+  Enemy hex = make_hexaghost(rng);
+  hex.powers[Power::Strength] = 2;
+  hex.last_move = MoveName::HexTackle1;
+  CombatState s = against(std::move(hex));
+  s.character.debuffs[Debuff::Vulnerable] = 3;
+  const int hp = s.character.hp;
+  enemy_turn(s);
+  EXPECT_EQ(hp - s.character.hp, 2 * 10);
+}
+
+TEST(Hexaghost, InflameGivesTwelveBlockAndTwoStrength) {
+  std::mt19937 rng(9);
+  Enemy hex = make_hexaghost(rng);
+  hex.last_move = MoveName::Inflame;
+  CombatState s = against(std::move(hex));
+  enemy_turn(s);
+  EXPECT_EQ(s.enemies[0].current_block, 12);
+  EXPECT_EQ(s.enemies[0].powers[Power::Strength], 2);
+}
+
+TEST(Hexaghost, SearHitsForSixAndAddsABurn) {
+  std::mt19937 rng(5);
+  Enemy hex = make_hexaghost(rng);
+  hex.last_move = MoveName::Sear1;
+  CombatState s = against(std::move(hex));
+  const int hp = s.character.hp;
+  const int burns = count_everywhere(s, CardId::Burn);
+  enemy_turn(s);
+  EXPECT_EQ(hp - s.character.hp, 6);
+  EXPECT_EQ(count_everywhere(s, CardId::Burn), burns + 1);
+}
+
+// BurnIncreaseAction: the draw and discard piles' Burns become Burn+, three
+// Burn+ are added, an exhausted Burn is untouched, and later Sears add Burn+.
+TEST(Hexaghost, InfernoUpgradesTheBurnsAndLaterSearsAddBurnPlus) {
+  std::mt19937 rng(6);
+  Enemy hex = make_hexaghost(rng);
+  hex.last_move = MoveName::Inferno;
+  CombatState s = against(std::move(hex));
+  s.draw_pile.push_back(Card{CardId::Burn});
+  s.discard_pile.push_back(Card{CardId::Burn});
+  s.exhaust_pile.push_back(Card{CardId::Burn});
+  enemy_turn(s);
+  EXPECT_EQ(count_everywhere(s, CardId::Burn), 0);
+  EXPECT_EQ(count_everywhere(s, CardId::BurnPlus), 2 + 3);
+  EXPECT_EQ(count_in(s.exhaust_pile, CardId::Burn), 1);
+
+  ASSERT_EQ(*s.enemies[0].last_move, MoveName::Sear1);
+  enemy_turn(s);
+  EXPECT_EQ(count_everywhere(s, CardId::BurnPlus), 2 + 3 + 1);
+  EXPECT_EQ(count_everywhere(s, CardId::Burn), 0);
+}
+
+// The same fight with a Burn+ in hand loses 2 more HP than with a Burn: 4
+// against 2 (Burn.upgrade, upgradeMagicNumber(2)). Comparing the two cancels
+// whatever the enemy does that turn.
+TEST(Hexaghost, BurnPlusDealsFourAtTheEndOfTheTurn) {
+  auto hp_lost_holding = [](CardId card) {
+    CombatState s = minispire::testing::make_minimal_state(0);
+    s.current_hand = {Card{card}};
+    const int hp = s.character.hp;
+    EXPECT_TRUE(apply_action(s, kEndTurnAction));
+    return hp - s.character.hp;
+  };
+  EXPECT_EQ(hp_lost_holding(CardId::BurnPlus) - hp_lost_holding(CardId::Burn), 2);
+  EXPECT_EQ(CARD_DATABASE.at(CardId::BurnPlus).end_of_turn_damage_in_hand, 4);
+}
+
+TEST(Hexaghost, NothingButInfernoUpgradesABurn) {
+  EXPECT_FALSE(is_upgradable(CardId::Burn));
+  EXPECT_FALSE(is_upgradable(CardId::BurnPlus));
+}
+
+// A revive mid-attack takes the rest of the hits, as StS's queued
+// DamageActions keep coming.
+TEST(Hexaghost, ARevivedPlayerTakesTheRestOfTheHits) {
+  std::mt19937 rng(7);
+  Enemy hex = make_hexaghost(rng);
+  hex.last_move = MoveName::HexTackle1;  // 5 x 2
+  CombatState s = against(std::move(hex));
+  s.character.max_hp = 100;
+  s.character.hp = 3;
+  s.relics = {HeldRelic{RelicId::LizardTail, 0}};
+  enemy_turn(s);
+  EXPECT_EQ(s.outcome, Outcome::InProgress);
+  EXPECT_EQ(s.character.hp, 50 - 5) << "revived to half, then the second hit";
+}
+
+// The intent shows the hit count (bosses.md §5), and Inferno reads as a
+// debuff although it adds no card list.
+TEST(Hexaghost, TheIntentShowsItsHitCount) {
+  std::mt19937 rng(8);
+  CombatState s = against(make_hexaghost(rng));
+  s.character.max_hp = 100;
+  s.character.hp = 60;
+  enemy_turn(s);  // Activate -> Divider, 6 x 6
+  std::vector<float> o(CombatEnv::kObsSize);
+  CombatEnv::write_obs(s, o.data());
+  const int intent = CombatEnv::kPlayerObsSize + 3 + CombatEnv::kEnemyStatusSize;
+  EXPECT_EQ(o[intent + 0], 1.0f);  // attacking
+  EXPECT_EQ(o[intent + 1], 6.0f);  // per hit
+  EXPECT_EQ(o[intent + 7], 6.0f);  // hits
+
+  s.enemies[0].last_move = MoveName::Inferno;
+  CombatEnv::write_obs(s, o.data());
+  EXPECT_EQ(o[intent + 4], 1.0f) << "debuff";
+  EXPECT_EQ(o[intent + 7], 6.0f);
+}
+
+TEST(Hexaghost, IsARunsBoss) {
+  RunState run = RunState::start(1);
+  run.neow_blessings.clear();
+  run.phase = Phase::Map;
+  run.boss = BossId::Hexaghost;
+  run.floor = kMapHeight;
+  run.enter_boss_room();
+  ASSERT_EQ(run.combat.enemies.size(), 1u);
+  EXPECT_EQ(run.combat.enemies[0].kind, EnemyKind::Hexaghost);
+  EXPECT_TRUE(boss_is_built(BossId::Hexaghost));
+}
+
 // --------------------------------------------------------------- the run
 
 RunState on_the_map(uint64_t seed = 1) {
@@ -172,7 +349,7 @@ TEST(RunBoss, LeavingTheLastFloorEntersTheBossFight) {
 // (bosses.md §8). Removed with step 3.
 TEST(RunBoss, ABossNotBuiltYetEndsTheRunOnTheLastFloor) {
   RunState run = on_the_map();
-  run.boss = BossId::Hexaghost;
+  run.boss = BossId::TheGuardian;
   run.floor = kMapHeight;
   run.phase = Phase::Rest;
   ASSERT_TRUE(run.rest_heal());

@@ -2312,6 +2312,25 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
     case ActionKind::DiscardCard:
       move_to_discard(state, a.as_card());
       break;
+    case ActionKind::UpgradeBurns: {
+      // BurnIncreaseAction (bosses.md §2.2): the draw and discard piles only,
+      // then three Burn+ shown and added to the discard pile.
+      for (std::vector<Card>* pile : {&state.draw_pile, &state.discard_pile}) {
+        for (Card& c : *pile) {
+          if (c.card_id == CardId::Burn) c.card_id = CardId::BurnPlus;
+        }
+      }
+      for (int i = 0; i < 3; ++i) move_to_discard(state, Card{CardId::BurnPlus});
+      // burnUpgraded: every later Sear makes a Burn+.
+      if (valid_enemy_slot(state, a.actor)) {
+        for (auto& [name, move] : state.enemies[a.actor].moves) {
+          for (CardId& card : move.adds_to_discard) {
+            if (card == CardId::Burn) card = CardId::BurnPlus;
+          }
+        }
+      }
+      break;
+    }
     case ActionKind::RandomizeHandCosts:
       // Snecko Oil (RandomizeHandCostAction): `if (card.cost < 0 ||
       // card.cost == (newCost = random(3))) continue; cost = costForTurn =

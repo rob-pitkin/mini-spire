@@ -58,6 +58,8 @@ enum class ActionKind {
   Wake,           // set target's is_asleep = false
   ExhaustCard,    // put `card` in the exhaust pile (played or generated)
   DiscardCard,    // put `card` in the discard pile
+  UpgradeBurns,   // Hexaghost's Inferno: Burns in draw and discard -> Burn+,
+                  // 3 Burn+ into discard, and actor's Sears add Burn+ after
   MultiplyStrength,  // Limit Break: player Strength *= amount
   Heal,        // player regains `amount` HP (Reaper)
   GainMaxHp,   // player's max HP rises by `amount`, and current HP with it

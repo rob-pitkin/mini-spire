@@ -84,13 +84,13 @@ the observation scaled by default by published constants and
 
 | | |
 |---|---:|
-| `CARDS` | 270 |
+| `CARDS` | 271 (270 until Burn+, `bosses.md` §5) |
 | `RELICS` | 140 |
 | `POTIONS` | 33 |
 | `EVENTS` | 25 |
 | `EVENT_OPTIONS` | 56 (§6.3) |
-| **observation** | **6,769 floats** (3.82× v1.0.0's 1,772), of which `CombatEnv`'s is the first 4,396 (`run-env.md` §4.2; +8 with the Slime Boss, `bosses.md` §8) |
-| **action space** | **8,661** (78% of it the combat card × cost × target block, §6.5; 2,135 before the cost dimension) |
+| **observation** | **6,796 floats** (3.84× v1.0.0's 1,772), of which `CombatEnv`'s is the first 4,420 (`run-env.md` §4.2; +35 with the bosses so far, `bosses.md` §8–9) |
+| **action space** | **8,691** (78% of it the combat card × cost × target block, §6.5; 2,135 before the cost dimension) |
 
 Every one of these is **Act 1-reachable content only** — no reserved indices for
 acts 2–3 (§5.1 rule 5).
@@ -1579,10 +1579,10 @@ every state, forever — never "the *k*th option offered".
 
 | block | size | index means |
 |---|---:|---|
-| combat: card × cost × target | 270 × 5 × 5 = **6,750** | play a copy of card *c* that costs *k*, at enemy slot *t* (§6.5) |
+| combat: card × cost × target | 271 × 5 × 5 = **6,775** | play a copy of card *c* that costs *k*, at enemy slot *t* (§6.5) |
 | end turn | 1 | |
 | map: choose node | 105 | move to grid position *p* |
-| card selection: card × cost | 270 × 5 = **1,350** | pick a copy of card *c* that costs *k* — purpose comes from the live phase (§6.1, §6.5) |
+| card selection: card × cost | 271 × 5 = **1,355** | pick a copy of card *c* that costs *k* — purpose comes from the live phase (§6.1, §6.5) |
 | relic selection | **140** | pick relic *r* — **shop only** (§6.4) |
 | potion: use × target | 33 × 5 = **165** | Fire/Fear/Weak/Poison potions target an enemy |
 | potion: discard | **33** | |
@@ -1595,15 +1595,16 @@ every state, forever — never "the *k*th option offered".
 | open chest | 1 | open the chest Cursed Key holds closed (§4, `treasure-room.md` C2). Leaving it closed is decline |
 | potion selection | **33** | claim potion *p* from a reward screen, or buy it in a shop (`run-env.md` R1). Appended last |
 
-**Total = 8,661** actions (8,633 before the purpose block shrank to 1 and the
+**Total = 8,691** actions (8,661 before Burn+ widened the two card-indexed
+blocks, `bosses.md` §5; 8,633 before the purpose block shrank to 1 and the
 potion block was added; 8,632 before the chest action; 8,613 before the Neow
 block; 8,615 until the event block lost two dead ids, §6.3).
 
-Of that, **6,750 (78%) is the combat card×cost×target block**. It was 1,350
+Of that, **6,775 (78%) is the combat card×cost×target block**. It was 1,350
 (card × target) until §6.5 added the cost dimension; the action count was 2,135
-then. Everything the run layer adds comes to **830** plus the card-selection
-block's cost dimension: 105 + 270 + 140 + 165 + 33 + 56 + 5 + 1 + 1 + 1 + 19 + 1
-+ 33 (802 before `run-env.md` R1 and R3, 801 before the chest action, 782
+then. Everything the run layer adds comes to **831** plus the card-selection
+block's cost dimension: 105 + 271 + 140 + 165 + 33 + 56 + 5 + 1 + 1 + 1 + 19 + 1
++ 33 (830 with 270 card types; 802 before `run-env.md` R1 and R3, 801 before the chest action, 782
 before the Neow block; this line once said 786, which did not sum from the
 table). Width is cheap: the mask walks the hand and the option
 list, never the action space (`decision-points.md` §3).
@@ -2179,8 +2180,8 @@ a Linear board disagrees with it, the spec wins.
    Events: designed and ruled (`events.md`, 2026-10-22), built in that
    document's five steps (§8 there), all built (2026-11-08).
 8. Bosses → **M5: an agent that completes a run**. In progress
-   (`bosses.md`): the run's boss and the Slime Boss are built; Hexaghost and
-   the Guardian are its steps 2 and 3.
+   (`bosses.md`): the run's boss, the Slime Boss and Hexaghost are built; the
+   Guardian is its step 3.
 
 ## 12. Non-termination hazard
 

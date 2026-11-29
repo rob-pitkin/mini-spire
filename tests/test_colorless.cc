@@ -2120,9 +2120,10 @@ TEST(Curses, TheUnwiredCursesCarryTheirData) {
 
 // CARDS = 270: 189 Ironclad + 70 colorless + 11 curses. The figure §5.1 commits
 // to, and the width the v2 action space is sized against.
-TEST(Curses, TheCardVocabularyIsNowTwoHundredAndSeventy) {
-  EXPECT_EQ(kNumCardTypes, 270);
-  EXPECT_EQ(CARD_DATABASE.size(), 270u);
+// 271 since Burn+ (bosses.md §5); 270 with the curses.
+TEST(Curses, TheCardVocabularyIsNowTwoHundredAndSeventyOne) {
+  EXPECT_EQ(kNumCardTypes, 271);
+  EXPECT_EQ(CARD_DATABASE.size(), 271u);
 }
 
 }  // namespace minispire

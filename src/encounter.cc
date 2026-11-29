@@ -195,15 +195,18 @@ std::vector<Enemy> make_event_encounter(EventEncounter encounter,
   return {};
 }
 
-bool boss_is_built(BossId boss) { return boss == BossId::SlimeBoss; }
+bool boss_is_built(BossId boss) {
+  return boss == BossId::SlimeBoss || boss == BossId::Hexaghost;
+}
 
 std::vector<Enemy> make_boss_encounter(BossId boss, std::mt19937& rng) {
   switch (boss) {
     case BossId::SlimeBoss:
       return {make_slime_boss(rng)};
     case BossId::Hexaghost:
+      return {make_hexaghost(rng)};
     case BossId::TheGuardian:
-      break;  // steps 2 and 3 (bosses.md §6)
+      break;  // step 3 (bosses.md §6)
   }
   assert(false && "make_boss_encounter: this boss is not built yet");
   return {};

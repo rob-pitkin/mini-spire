@@ -438,19 +438,19 @@ TEST(ChoiceEncoding, TheV2LayoutIsTheSpecdOne) {
   EXPECT_EQ(kTakeMaxHpAction, kPurposeBlock + kNumPurposes);
   EXPECT_EQ(kDeclineAction, kTakeMaxHpAction + 1);
   // The purpose block is one action since run-env.md R3, which moved Decline
-  // from 8,612. The blocks after it are appended (neow.md N2,
-  // treasure-room.md C2, run-env.md R1).
+  // from 8,612, and Burn+ (bosses.md §5) moved it by 30 more. The blocks after
+  // it are appended (neow.md N2, treasure-room.md C2, run-env.md R1).
   EXPECT_EQ(kNumPurposes, 1);
-  EXPECT_EQ(kDeclineAction, 8607);
+  EXPECT_EQ(kDeclineAction, 8637);
   EXPECT_EQ(kNeowBlessingBlock, kDeclineAction + 1);
   EXPECT_EQ(kOpenChestAction, kNeowBlessingBlock + kNumNeowBonuses);
   EXPECT_EQ(kPotionSelectBlock, kOpenChestAction + 1);
 
   // The published total. §6's table sums to this.
-  EXPECT_EQ(kTotalActions, 8661);
+  EXPECT_EQ(kTotalActions, 8691);
 }
 
-// The guard that makes the layout non-brittle. Every one of the 8,661 indices
+// The guard that makes the layout non-brittle. Every one of the 8,691 indices
 // decodes to a block, entity, target and cost column that encode back to
 // exactly that index, and blocks appear in layout order with no backtracking. A
 // table row whose size or stride drifts from its constant fails here at every

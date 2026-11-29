@@ -116,6 +116,7 @@
     {CardId::SearingBlowPlus, "Deal 16 damage. Can be Upgraded any number of times."},
     {CardId::Wound, "Unplayable."},
     {CardId::Burn, "Unplayable. At the end of your turn, take 2 damage."},
+    {CardId::BurnPlus, "Unplayable. At the end of your turn, take 4 damage."},
     {CardId::WildStrike, "Deal 12 damage. Shuffle a Wound into your draw pile."},
     {CardId::WildStrikePlus, "Deal 17 damage. Shuffle a Wound into your draw pile."},
     {CardId::PowerThrough, "Add 2 Wounds into your hand. Gain 15 Block."},

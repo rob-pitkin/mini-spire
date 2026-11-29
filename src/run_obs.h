@@ -135,11 +135,12 @@ static_assert(CombatEnv::kChoiceKindScale == kNumChoiceKinds + kNumRunScreenKind
 // Rob N4). Reported with every published result. A test pins a digest of every
 // offset and size, so the layout cannot change without this changing too.
 // 2: the Slime Boss's enemy kind and block 16, the boss (bosses.md step 1).
-inline constexpr int kLayoutVersion = 2;
+// 3: Hexaghost's enemy kind, the intent's hit count and Burn+ (step 2).
+inline constexpr int kLayoutVersion = 3;
 
-static_assert(RunObs::kPrefixSize == 4396, "the prefix is CombatEnv's 4,396");
-static_assert(RunObs::kSize == 6769,
-              "the run observation is 6,769 floats (bosses.md §5). If this "
+static_assert(RunObs::kPrefixSize == 4420, "the prefix is CombatEnv's 4,420");
+static_assert(RunObs::kSize == 6796,
+              "the run observation is 6,796 floats (bosses.md §5). If this "
               "fires, a block changed size: update the design's table too.");
 
 }  // namespace minispire

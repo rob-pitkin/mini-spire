@@ -1,7 +1,7 @@
 # The Act 1 bosses (#8)
 
 Status: **agreed (Rob, 2026-11-28: B1–B5 as recommended).** Step 1 is built
-(§8); steps 2 and 3 (Hexaghost, the Guardian) are next.
+(§8) and step 2 (§9); step 3, the Guardian, is next.
 
 v2-spec §11 step 8, "Bosses → M5: an agent that completes a run". Until now a
 run has ended as a win on leaving floor 15's room, a stand-in that
@@ -248,4 +248,42 @@ this platform. Which boss a seed draws comes from
 
 **Mutation check:** 16 mutations, all caught (scratchpad `sts22/mut8a.py`,
 session 68fe42ba).
+
+## 9. As built: step 2, Hexaghost (2026-11-29)
+
+**What landed:**
+
+- **Multi-hit moves.** `Move::hits` makes `translate_enemy_move` queue one
+  `DealDamage` per hit, each computed when it executes. So Strength and Weak,
+  the player's Vulnerable (rounded down per hit) and block apply to every hit,
+  as StS's separate `DamageAction`s do. A player revived mid-attack (Lizard
+  Tail) takes the rest of the hits.
+- **Divider.** `Move::sets_divider_damage` (Activate) sets the enemy's own
+  Divider damage to `HP / 12 + 1` when Activate is translated. Activate has no
+  other effect, so that is the moment it resolves.
+- **Inferno.** `Move::upgrades_burns`, queued after its hits as the new
+  `ActionKind::UpgradeBurns`. It turns the Burns in the draw and discard piles
+  into Burn+, adds 3 Burn+ to the discard pile, and rewrites the actor's Sears
+  to add Burn+.
+- **Burn+:** `CardId::BurnPlus`, 4 damage at the end of the turn. It is not
+  in `CARD_UPGRADES`, so only Inferno makes one.
+- **`make_hexaghost`:** 250 HP, its 7-move loop as enriched states (`Sear1–3`,
+  `HexTackle1–2`).
+- **The observation:**
+  - each enemy intent's hit count (scale 10);
+  - Inferno shown as a debuff;
+  - one more enemy kind;
+  - the 271st card type.
+
+  `CombatEnv` is now 4,420 floats, the run observation 6,796 and the action
+  space 8,691, with `LAYOUT_VERSION` 3.
+
+**Tests:** 12 in `tests/test_bosses.cc` (`Hexaghost.*`). The move loop,
+Divider's damage and its 6 hits, per-hit Strength and Vulnerable, Sear's
+Burn, Inflame, Inferno's upgrade, Burn+'s 4, the revived player, the intent's
+hit count, and the run's boss. C++ 1818/1818, pytest 220/220.
+
+**Mutation check:** 15 mutations, all caught (scratchpad `sts22/mut8b.py`,
+session 68fe42ba). Only `InflameGivesTwelveBlockAndTwoStrength`, added when
+the mutations were planned, catches Inflame's Strength.
 

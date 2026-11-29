@@ -902,12 +902,29 @@ void translate_enemy_move(CombatState& state, const Move& move, int actor_slot,
     steal.amount = move.steals_gold;
     q.push_back(steal);
   }
+  // Hexaghost's Activate: Divider's damage per hit from the player's HP now,
+  // as Activate's takeTurn reads currentHealth (bosses.md §2.2).
+  if (move.sets_divider_damage) {
+    auto divider = state.enemies[actor_slot].moves.find(MoveName::Divider);
+    if (divider != state.enemies[actor_slot].moves.end()) {
+      divider->second.damage = state.character.hp / 12 + 1;
+    }
+  }
+  // One DamageAction per hit (bosses.md §4), each computed when it executes.
   if (move.damage > 0) {
+    for (int hit = 0; hit < move.hits; ++hit) {
+      Action a;
+      a.kind = ActionKind::DealDamage;
+      a.actor = actor_slot;
+      a.target = kPlayerSlot;
+      a.amount = move.damage;
+      q.push_back(a);
+    }
+  }
+  if (move.upgrades_burns) {
     Action a;
-    a.kind = ActionKind::DealDamage;
+    a.kind = ActionKind::UpgradeBurns;
     a.actor = actor_slot;
-    a.target = kPlayerSlot;
-    a.amount = move.damage;
     q.push_back(a);
   }
   if (move.block > 0) {

@@ -127,7 +127,9 @@ class CombatEnv {
   //  - one flag used to cover BOTH "the enemy strengthens itself" and "the
   //    enemy weakens you". Red Louse's Grow and Green Louse's Spit Web are the
   //    moves that distinguish those two enemies, and they set the same bit.
-  static constexpr int kEnemyIntentSize = 7;
+  // Then the hit count (bosses.md §5, Rob B4): an intent reads "5x4", and the
+  // damage alone said only the 5. 0 when not attacking.
+  static constexpr int kEnemyIntentSize = 8;
   // Which enemy this is, one-hot. Categorical, not an index: an index would
   // tell the network Cultist sits "between" Jaw Worm and Red Louse, the same
   // false ordering observation-space.md §5.2 rejects.

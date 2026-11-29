@@ -129,10 +129,10 @@ CombatState start_v1_combat(uint32_t seed);
 // ┌─────────────────────────┬───────┬───────────────────────────────────────┐
 // │ block                   │  size │ index means                           │
 // ├─────────────────────────┼───────┼───────────────────────────────────────┤
-// │ combat: card×cost×target│ 6,750 │ play a copy of c costing k, at slot t │
+// │ combat: card×cost×target│ 6,775 │ play a copy of c costing k, at slot t │
 // │ end turn                │     1 │                                       │
 // │ map: choose node        │   105 │ move to grid position p               │
-// │ card selection: card×cost│1,350 │ pick a copy of c costing k            │
+// │ card selection: card×cost│1,355 │ pick a copy of c costing k            │
 // │ relic selection         │   140 │ pick relic r — shop only              │
 // │ potion: use × target    │   165 │ drink potion p at enemy slot t        │
 // │ potion: discard         │    33 │                                       │
@@ -145,7 +145,7 @@ CombatState start_v1_combat(uint32_t seed);
 // │ open chest              │     1 │ a chest Cursed Key held closed        │
 // │ potion selection        │    33 │ claim a potion reward, or buy one     │
 // └─────────────────────────┴───────┴───────────────────────────────────────┘
-//                                     = 8,661
+//                                     = 8,691
 //
 // THE POSITIONAL OPTION-SLOT CHANNEL IS GONE (§6.2). v1.0.0 indexed a choice by
 // RANK — "the 3rd card offered" — which meant the same index meant different
@@ -209,8 +209,8 @@ inline constexpr int kOpenChestAction = kNeowBlessingBlock + kNumNeowBonuses;
 inline constexpr int kPotionSelectBlock = kOpenChestAction + 1;
 inline constexpr int kTotalActions = kPotionSelectBlock + kNumPotions;
 
-static_assert(kTotalActions == 8661,
-              "the v2 action space is 8,661 actions (v2-spec.md §6). If this "
+static_assert(kTotalActions == 8691,
+              "the v2 action space is 8,691 actions (v2-spec.md §6). If this "
               "fires, a block size changed — update the spec table too, do not "
               "just move the number.");
 

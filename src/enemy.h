@@ -39,6 +39,7 @@ enum class EnemyKind {
   Sentry,
   // Act 1 bosses (docs/design/bosses.md).
   SlimeBoss,
+  Hexaghost,
 };
 
 // Number of enemy kinds. Drives the per-slot one-hot in the observation
@@ -51,8 +52,8 @@ enum class EnemyKind {
 // hand-counted constant is a guess with a number on it, and this project has
 // already shipped one wrong (MoveName was pre-measured at 49 against an actual
 // 54, because the regex matched one enumerator per line).
-inline constexpr int kNumEnemyKinds = 24;
-static_assert(static_cast<int>(EnemyKind::SlimeBoss) == kNumEnemyKinds - 1,
+inline constexpr int kNumEnemyKinds = 25;
+static_assert(static_cast<int>(EnemyKind::Hexaghost) == kNumEnemyKinds - 1,
               "kNumEnemyKinds is out of step with the EnemyKind enum — adding a "
               "kind means widening every enemy block in the observation");
 
@@ -129,10 +130,16 @@ enum class MoveName {
   GoopSpray,  // 3 Slimed into the player's discard
   Preparing,  // does nothing
   Slam,       // 35 damage
+  // Hexaghost (bosses.md §2.2). Its 7-move loop repeats Sear and Tackle, so
+  // each repeat is its own state sharing the move's data (enriched states).
+  HexActivate,  // does nothing; sets Divider's damage from the player's HP
+  Divider,      // (HP / 12 + 1) x 6
+  Sear1, Sear2, Sear3,        // = Sear: 6 damage and a Burn into the discard
+  HexTackle1, HexTackle2,     // = Tackle: 5 x 2
+  Inflame,      // 12 block and +2 Strength
+  Inferno,      // 2 x 6, then the Burns upgrade
 };
 
-// FUTURE: multi-hit moves (Lagavulin's attacks, Hexaghost) need a `hits`
-// field — Strength applies per-hit. v1 moves are single-hit.
 struct Move {
   MoveName name;
   int damage;
@@ -166,6 +173,16 @@ struct Move {
   // blocking the hit does not save it (the Looter's Mug and Lunge; StS's
   // DamageAction stealGold, thievery.md §1). 0 = no theft.
   int steals_gold = 0;
+  // How many times `damage` hits (bosses.md §4): one DamageAction each, so
+  // Strength, Weak, Vulnerable and the player's block apply to every hit.
+  int hits = 1;
+  // Hexaghost's Activate (bosses.md §2.2): when it resolves, Divider's damage
+  // per hit becomes the player's HP / 12 + 1.
+  bool sets_divider_damage = false;
+  // Hexaghost's Inferno, after its hits: BurnIncreaseAction upgrades the Burns
+  // in the draw and discard piles, adds 3 Burn+ to the discard pile, and makes
+  // this enemy's later Sears add Burn+.
+  bool upgrades_burns = false;
 };
 
 struct MoveTransition {
@@ -320,6 +337,7 @@ Enemy make_bolt_sentry(std::mt19937& rng);
 Enemy make_beam_sentry(std::mt19937& rng);
 // The Act 1 bosses (bosses.md §2).
 Enemy make_slime_boss(std::mt19937& rng);
+Enemy make_hexaghost(std::mt19937& rng);
 
 // Display name for an enemy kind (ROB-79) — the single source of truth for the
 // TUI. No `default`: adding an EnemyKind is a compile warning until named here,
@@ -350,6 +368,7 @@ inline const char* enemy_name(EnemyKind kind) {
     case EnemyKind::GremlinNob:    return "Gremlin Nob";
     case EnemyKind::Sentry:        return "Sentry";
     case EnemyKind::SlimeBoss:     return "Slime Boss";
+    case EnemyKind::Hexaghost:     return "Hexaghost";
   }
   return "?";
 }
