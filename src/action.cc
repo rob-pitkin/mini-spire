@@ -1897,11 +1897,16 @@ void fire_player_power_hooks(CombatState& state, Hook hook, ActionQueue& q,
     case Hook::PlayerAttacked:
       // Flame Barrier retaliates against THE ATTACKER (`attacker_slot`) on
       // every attack, whether or not the damage got through block.
+      //
+      // Both retaliations are StS's addToTop (FlameBarrierPower and
+      // ThornsPower.onAttacked), so each lands before the attacker's next hit,
+      // and one that kills it stops the rest of a multi-hit (ordering-notes.md
+      // §26). Pushed to the back, every hit landed first.
       if (flame_barrier > 0 && attacker_slot >= 0) {
         Action a = make_action(ActionKind::DealFixedDamage);
         a.target = attacker_slot;
         a.amount = flame_barrier;
-        q.push_back(a);
+        stage_top(state, a);
       }
       // Thorns is Flame Barrier's shape with a different lifetime: it keys on
       // BEING ATTACKED, not on being hurt, so it fires through full block — and
@@ -1911,7 +1916,7 @@ void fire_player_power_hooks(CombatState& state, Hook hook, ActionQueue& q,
         Action a = make_action(ActionKind::DealFixedDamage);
         a.target = attacker_slot;
         a.amount = thorns;
-        q.push_back(a);
+        stage_top(state, a);
       }
       break;
     case Hook::TurnStartEnemy:
@@ -2086,6 +2091,10 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
         // Enemy -> player. Note this does NOT fire HpLostPlayer: Rupture keys
         // on self-inflicted HP loss only, never on enemy damage.
         if (!valid_enemy_slot(state, a.actor)) break;
+        // DamageAction.update drops damage whose owner is dying, THORNS
+        // excepted: the rest of a multi-hit from an enemy that a retaliation
+        // killed never lands (ordering-notes.md §26).
+        if (state.enemies[a.actor].hp <= 0) break;
         const int dmg = compute_attack_damage(
             a.amount, state.enemies[a.actor].powers,
             state.enemies[a.actor].debuffs, state.character.debuffs,

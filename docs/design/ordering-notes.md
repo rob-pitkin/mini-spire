@@ -303,6 +303,32 @@ being trained against a systematically understated threat model, so blocking
 decisions are made on numbers that never materialize. Firing at turn end puts
 the Strength in place before the observation is read.
 
+### 26. Retaliation lands before the attacker's next hit (#73)
+
+**StS:** `FlameBarrierPower` and `ThornsPower.onAttacked` queue their
+`DamageAction` with `addToTop`, so each retaliation resolves straight after the
+hit that caused it. `DamageAction.update` drops damage whose owner is dying
+(THORNS damage excepted), so a retaliation that kills a multi-hitting enemy
+cancels the rest of its hits.
+
+**The engine before #73** pushed both to the back of the queue. Every hit of a
+multi-hit landed before any retaliation, and an enemy's hit landed whether or
+not the enemy was still alive. Every Act 1 attack before the bosses was a
+single hit, so neither difference could show until Hexaghost (Divider, Tackle,
+Inferno). Against Hexaghost at low HP,
+Flame Barrier during Divider took all six hits instead of the ones before the
+kill.
+
+**Now:** both are staged with `stage_top`, the engine's `addToTop`, and the
+enemy-to-player `DealDamage` branch does nothing when the attacker's HP is 0.
+Tests: `Retaliation.LandsBeforeTheAttackersNextHit` and
+`Retaliation.ADeadAttackersRemainingHitsDoNotLand`.
+
+**Left as it is:** when both fire on one hit, StS resolves the power applied
+last first, and the engine resolves Thorns first (they are staged in enum
+order). Nothing can observe it: both are fixed damage to the same attacker,
+and neither is cancelled by the other's kill.
+
 ## RNG stream
 
 Unchanged by the queue: within a card resolution, only draws consume RNG;

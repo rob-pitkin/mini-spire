@@ -300,6 +300,48 @@ TEST(Hexaghost, IsARunsBoss) {
   EXPECT_TRUE(boss_is_built(BossId::Hexaghost));
 }
 
+// ----------------------------------------- retaliation between the hits (#73)
+
+// Flame Barrier and Thorns are StS's addToTop: each lands before the
+// attacker's next hit. Hexaghost at 9 HP dies to the third hit's retaliation
+// (2 + 2 a hit), so the player takes 3 of Divider's 6 hits. Both powers are
+// used, so either one queued at the back changes the count.
+TEST(Retaliation, LandsBeforeTheAttackersNextHit) {
+  std::mt19937 rng(10);
+  Enemy hex = make_hexaghost(rng);
+  hex.moves.at(MoveName::Divider).damage = 6;
+  hex.last_move = MoveName::Divider;
+  hex.hp = 9;
+  CombatState s = against(std::move(hex));
+  s.character.powers[Power::FlameBarrier] = 2;
+  s.character.powers[Power::Thorns] = 2;
+  const int hp = s.character.hp;
+  enemy_turn(s);
+  EXPECT_EQ(s.outcome, Outcome::Won);
+  EXPECT_EQ(hp - s.character.hp, 3 * 6);
+}
+
+// DamageAction drops a dying owner's damage. With a second enemy the fight
+// goes on, so it is the attacker's death, not the end of the fight, that
+// stops Divider's last three hits.
+TEST(Retaliation, ADeadAttackersRemainingHitsDoNotLand) {
+  std::mt19937 rng(11);
+  Enemy hex = make_hexaghost(rng);
+  hex.moves.at(MoveName::Divider).damage = 6;
+  hex.last_move = MoveName::Divider;
+  hex.hp = 9;
+  Enemy worm = make_jaw_worm(rng);
+  worm.last_move = MoveName::Bellow;  // no attack, so no damage of its own
+  CombatState s = against(std::move(hex));
+  s.enemies.push_back(std::move(worm));
+  s.character.powers[Power::FlameBarrier] = 4;
+  const int hp = s.character.hp;
+  enemy_turn(s);
+  EXPECT_EQ(s.outcome, Outcome::InProgress);
+  EXPECT_EQ(s.enemies[0].hp, 0);
+  EXPECT_EQ(hp - s.character.hp, 3 * 6);
+}
+
 // --------------------------------------------------------------- the run
 
 RunState on_the_map(uint64_t seed = 1) {
