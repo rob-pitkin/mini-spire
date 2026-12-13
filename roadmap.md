@@ -160,7 +160,7 @@ machinery each needs.
 - [x] **Bosses.** A hard dependency of the reward design, not a finishing touch:
       without a terminal success condition the largest intended signal has
       nothing to attach to, and the scheme reduces to floor-counting.
-- [ ] Single-path Act 1, start to boss
+- [x] Single-path Act 1, start to boss
 - [ ] **M5: an agent that completes a run**
 
 ### Phase 8 — the comparison (was Phase 5)
