@@ -104,6 +104,11 @@ The end of the player's turn follows StS's order from the decompiled source
 3. **Phase C.** The `TurnEndPlayer` powers (Combust, Regen, Rage), The Bomb,
    then `DiscardHand`: ethereal cards exhaust, the rest discard.
 
+A win in Phase A (Stone Calendar) or during Phase B does not stop Phase B: the
+end-of-turn cards all play, and the turn then stops before Phase C. A Combust
+kill in Phase C removes the `DiscardHand` queued behind it, as StS's filter
+removes `DiscardAtEndOfTurnAction` (post-win-queue.md §4 D2, §9).
+
 **Correction.** This note used to say the hand is handled *before* the
 end-of-turn powers, encoded as `DiscardHand` pushed ahead of the
 `TurnEndPlayer` hook. The push order was real but the effect was not:

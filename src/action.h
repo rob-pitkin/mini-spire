@@ -195,7 +195,14 @@ void push_potion_effects(CombatState& state, PotionId id, int target,
 // Drain the queue to completion: pop-execute until empty, short-circuiting on
 // a terminal outcome. Executors may push more actions. The queue must be empty
 // at every agent decision point (§4.2 invariant).
+//
+// Once every enemy is dead, each clearing action that finishes filters the
+// queue to the kinds StS keeps (post-win-queue.md §9.2, R1).
 void drain(CombatState& state, ActionQueue& q, ResolutionContext& ctx);
+
+// StS's areMonstersBasicallyDead: no enemy has HP above 0. An escaped enemy
+// has HP 0, which matches isEscaping counting as basically dead.
+bool every_enemy_dead(const CombatState& state);
 
 // ---------------------------------------------------------------------------
 // Centralized mutators (Stage 1) — the single write-path for every gameplay

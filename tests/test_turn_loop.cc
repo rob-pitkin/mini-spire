@@ -827,6 +827,8 @@ TEST(TurnLoop, CurlUpBlockDoesNotAbsorbRemainingMultiHits) {
   EXPECT_EQ(s.enemies[0].current_block, 9);  // curl block lands after the card
 }
 
+// A second enemy stays alive: on the fight's last death StS applies no
+// Spore Cloud (the next test, post-win-queue.md §4 D4).
 TEST(TurnLoop, SporeCloudAppliesVulnerableToPlayerOnDeath) {
   Enemy e = make_test_enemy(5);  // dies to one Strike (6)
   e.triggered_effects.push_back({.trigger = Trigger::OnDeath,
@@ -834,10 +836,28 @@ TEST(TurnLoop, SporeCloudAppliesVulnerableToPlayerOnDeath) {
                                  .amount = 2,
                                  .debuff = Debuff::Vulnerable});
   CombatState s = make_hook_test_state(std::move(e));
+  s.enemies.push_back(make_test_enemy(100));
 
   ASSERT_TRUE(apply_action(s, card_action(CardId::Strike, 0)));
-  EXPECT_EQ(s.outcome, Outcome::Won);  // only enemy died
+  EXPECT_EQ(s.outcome, Outcome::InProgress);
+  EXPECT_LE(s.enemies[0].hp, 0);
   EXPECT_EQ(s.character.debuffs[Debuff::Vulnerable], 2);
+}
+
+// The fight's last death applies none: SporeCloudPower.onDeath returns when
+// isBattleEnding(), and die() has already marked the dying monster
+// (post-win-queue.md §4 D4).
+TEST(TurnLoop, SporeCloudOnTheLastDeathAppliesNothing) {
+  Enemy e = make_test_enemy(5);
+  e.triggered_effects.push_back({.trigger = Trigger::OnDeath,
+                                 .action = TriggeredAction::ApplyPlayerDebuff,
+                                 .amount = 2,
+                                 .debuff = Debuff::Vulnerable});
+  CombatState s = make_hook_test_state(std::move(e));
+
+  ASSERT_TRUE(apply_action(s, card_action(CardId::Strike, 0)));
+  EXPECT_EQ(s.outcome, Outcome::Won);
+  EXPECT_EQ(get_status(s.character.debuffs, Debuff::Vulnerable), 0);
 }
 
 // Build a test enemy whose queued move Splits into the given children (ROB-64).
@@ -1230,12 +1250,14 @@ TEST(TurnLoop, FungiBeastSporeCloudVulnerableOnDeath) {
   fungi.hp = 5;  // dies to one Strike (6)
   fungi.max_hp = 5;
   s.enemies.push_back(std::move(fungi));
+  s.enemies.push_back(make_test_enemy(100));  // not the fight's last death
   s.character.energy = 3;
   s.current_hand.push_back(Card{CardId::Strike});
 
   ASSERT_TRUE(apply_action(s, card_action(CardId::Strike, 0)));
 
-  EXPECT_EQ(s.outcome, Outcome::Won);
+  EXPECT_EQ(s.outcome, Outcome::InProgress);
+  EXPECT_LE(s.enemies[0].hp, 0);
   EXPECT_EQ(s.character.debuffs[Debuff::Vulnerable], 2);
 }
 
@@ -1244,6 +1266,12 @@ TEST(TurnLoop, FungiBeastSporeCloudVulnerableOnDeath) {
 // CheckDeath used to be queued from exactly one place, inside card resolution,
 // so a kill from anywhere else fired nothing. The test above passed throughout,
 // because it kills with a card. These cover the paths that did not.
+//
+// Each has a second enemy with HP to spare, because the fight's last death
+// applies no Spore Cloud (post-win-queue.md §4 D4). The fight then runs on
+// through the enemy phase and the round's debuff tick, so these check that
+// the Vulnerable was applied, not how much is left: the tick is
+// test_debuff_timing.cc's business.
 
 TEST(TurnLoop, SporeCloudFiresWhenCombustKills) {
   // Combust damages every enemy during the end-of-player-turn drain — not
@@ -1255,14 +1283,17 @@ TEST(TurnLoop, SporeCloudFiresWhenCombustKills) {
   fungi.hp = 5;  // Combust deals exactly 5
   fungi.max_hp = 28;
   s.enemies.push_back(std::move(fungi));
+  s.enemies.push_back(make_jaw_worm(rng));
+  s.enemies[1].hp = 200;
   s.character.energy = 3;
   s.current_hand.push_back(Card{CardId::Combust});
 
   ASSERT_TRUE(apply_action(s, card_action(CardId::Combust, 0)));
   ASSERT_TRUE(apply_action(s, end_turn_action()));
 
-  EXPECT_EQ(s.outcome, Outcome::Won);
-  EXPECT_EQ(get_status(s.character.debuffs, Debuff::Vulnerable), 2)
+  EXPECT_EQ(s.outcome, Outcome::InProgress);
+  EXPECT_LE(s.enemies[0].hp, 0);
+  EXPECT_GT(get_status(s.character.debuffs, Debuff::Vulnerable), 0)
       << "Spore Cloud must fire on a Combust kill — the wiki calls this out "
          "explicitly for deaths during the enemy turn";
 }
@@ -1280,14 +1311,17 @@ TEST(TurnLoop, SporeCloudFiresWhenFlameBarrierKills) {
   fungi.max_hp = 28;
   fungi.last_move = MoveName::Bite;  // must ATTACK for retaliation to fire
   s.enemies.push_back(std::move(fungi));
+  s.enemies.push_back(make_jaw_worm(rng));
+  s.enemies[1].hp = 200;
   s.character.energy = 3;
   s.current_hand.push_back(Card{CardId::FlameBarrier});
 
   ASSERT_TRUE(apply_action(s, card_action(CardId::FlameBarrier, 0)));
   ASSERT_TRUE(apply_action(s, end_turn_action()));
 
-  EXPECT_EQ(s.outcome, Outcome::Won);
-  EXPECT_EQ(get_status(s.character.debuffs, Debuff::Vulnerable), 2)
+  EXPECT_EQ(s.outcome, Outcome::InProgress);
+  EXPECT_LE(s.enemies[0].hp, 0);
+  EXPECT_GT(get_status(s.character.debuffs, Debuff::Vulnerable), 0)
       << "Spore Cloud must fire when retaliation lands the killing blow";
 }
 

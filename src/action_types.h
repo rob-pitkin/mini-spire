@@ -157,7 +157,130 @@ enum class ActionKind {
   UpgradeRandomCardInHand,  // Warped Tongs: one random upgradable card in hand
                             // upgraded for the rest of combat
                             // (UpgradeRandomCardAction)
+  // A new kind goes above this line, and needs kNumActionKinds updated and a
+  // row in post_win_rule below.
 };
+
+inline constexpr int kNumActionKinds = 52;
+static_assert(static_cast<int>(ActionKind::UpgradeRandomCardInHand) ==
+                  kNumActionKinds - 1,
+              "kNumActionKinds is out of step with the ActionKind enum");
+
+// What a queued action does once every enemy is dead (post-win-queue.md §9).
+// StS's clearPostCombatActions keeps HealAction, GainBlockAction,
+// UseCardAction and every DAMAGE-typed action, and removes the rest; each kind
+// is classified by the StS action it stands for, not by its name.
+enum class PostWinRule : uint8_t {
+  Unclassified,    // only the fallback below returns this; the static_assert
+                   // after post_win_rule rejects it
+  Kept,
+  KeptAndClears,   // kept, and finishing one while every enemy is dead runs
+                   // the filter again, as StS's 25 damage actions do (R1, R2)
+  Removed,
+  KeptIfUsesCard,  // kept only as the played card's pile move (§9.4)
+};
+
+constexpr PostWinRule post_win_rule(ActionKind k) {
+  using R = PostWinRule;
+  switch (k) {
+    // The damage actions: DamageAction, DamageAllEnemiesAction,
+    // DamageRandomEnemyAction, SwordBoomerangAction, LoseHPAction, and The
+    // Bomb's DamageAllEnemiesAction. All DAMAGE, all call the filter.
+    case ActionKind::DealDamage:
+    case ActionKind::DealFixedDamage:
+    case ActionKind::DamageAllEnemies:
+    case ActionKind::DamageRandomEnemy:
+    case ActionKind::DamageRandomEnemyAttack:
+    case ActionKind::LoseHp:
+    case ActionKind::TickBombs:
+      return R::KeptAndClears;
+    // GainBlockAction (BLOCK, kept by class). Entrench and Second Wind stand
+    // for DoubleYourBlockAction and BlockPerNonAttackAction, which StS removes,
+    // but each is among its card's first actions with nothing before it that
+    // can kill, so neither is ever waiting at a kill (§9.4).
+    case ActionKind::GainBlock:
+    // HealAction (HEAL, kept by class), RegenAction (DAMAGE), direct heals.
+    case ActionKind::Heal:
+    // FeedAction (DAMAGE); Fruit Juice and Face of Cleric's direct
+    // increaseMaxHp.
+    case ActionKind::GainMaxHp:
+    // GreedAction (DAMAGE).
+    case ActionKind::GainGold:
+    // DamageAction.stealGold (DAMAGE).
+    case ActionKind::StealGold:
+    // SuicideAction (DAMAGE) with SpawnMonsterAction.
+    case ActionKind::EnemySplit:
+    // UseCardAction's constructor: StS runs it at play, so nothing removes it.
+    // What it queues is filtered when it runs after the kill (R3).
+    case ActionKind::CardPlayedHook:
+    // AbstractMonster.die, called inside the damage action. Also returns a
+    // dead thief's gold.
+    case ActionKind::CheckDeath:
+    // Direct calls in StS, not queued actions: Lagavulin's damage wake, the
+    // Guardian's mode shift in damage(), and the post-draw relic hooks.
+    case ActionKind::Wake:
+    case ActionKind::GuardianDefensiveMode:
+    case ActionKind::CombatStartPostDraw:
+      return R::Kept;
+    // UseCardAction when it is the played card's pile move; ExhaustAction,
+    // ExhaustSpecificCardAction, DiscardAction, MakeTempCardInDiscardAction or
+    // DiscardAtEndOfTurnAction otherwise.
+    case ActionKind::ExhaustCard:
+    case ActionKind::DiscardCard:
+      return R::KeptIfUsesCard;
+    case ActionKind::GainEnergy:              // GainEnergyAction (none)
+    case ActionKind::DrawCards:               // DrawCardAction (DRAW)
+    case ActionKind::ApplyDebuff:             // ApplyPowerAction (POWER)
+    case ActionKind::ApplyPower:              // ApplyPowerAction (POWER)
+    case ActionKind::RemovePower:             // RemoveSpecificPowerAction
+    case ActionKind::RewriteIntent:           // SetMoveAction (none)
+    case ActionKind::UpgradeBurns:            // BurnIncreaseAction (WAIT)
+    case ActionKind::GuardianOffensiveMode:   // ChangeStateAction (SPECIAL)
+    case ActionKind::GuardianRearmModeShift:  // ApplyPowerAction (POWER)
+    case ActionKind::MultiplyStrength:        // LimitBreakAction (WAIT)
+    case ActionKind::TakeTopCard:             // PlayTopCardAction (WAIT)
+    case ActionKind::MayhemRoll:              // MayhemPower's action (none)
+    case ActionKind::UpgradeHand:             // ArmamentsAction
+    case ActionKind::UpgradeAllPiles:         // ApotheosisAction (WAIT)
+    case ActionKind::DrawPileToHand:          // DrawPileToHandAction
+    case ActionKind::DiscountRandomCardInHand:  // MadnessAction
+    case ActionKind::CapHandCost:             // EnlightenmentAction
+    case ActionKind::RemoveAllDebuffs:        // RemoveDebuffsAction (none)
+    case ActionKind::RandomizeHandCosts:      // RandomizeHandCostAction
+    case ActionKind::RedSkullCombatStart:     // Red Skull's action (none)
+    case ActionKind::ObtainPotion:            // ObtainPotionAction (SPECIAL)
+    case ActionKind::DrawOpeningHand:         // DrawCardAction (DRAW)
+    case ActionKind::PlaceOnBottomOfDraw:     // ForethoughtAction
+    case ActionKind::ArmBomb:                 // ApplyPowerAction (POWER)
+    case ActionKind::GenerateCards:           // MakeTempCardInHandAction etc.
+    case ActionKind::AddCardToPile:           // MakeTempCardIn*Action
+    case ActionKind::EnemyEscape:             // EscapeAction (TEXT)
+    case ActionKind::ShuffleDiscardIntoDraw:  // ShuffleAction (SHUFFLE)
+    case ActionKind::DiscardHand:             // DiscardAtEndOfTurnAction (none)
+    case ActionKind::RequestChoice:           // the choice's own action
+    case ActionKind::ApplyChoice:             // the same action's second half
+    case ActionKind::UpgradeRandomCardInHand:  // UpgradeRandomCardAction
+      return R::Removed;
+  }
+  return R::Unclassified;
+}
+
+constexpr bool every_action_kind_classified() {
+  for (int i = 0; i < kNumActionKinds; ++i) {
+    if (post_win_rule(static_cast<ActionKind>(i)) == PostWinRule::Unclassified) {
+      return false;
+    }
+  }
+  return true;
+}
+static_assert(every_action_kind_classified(),
+              "an ActionKind has no post-win rule: add it to post_win_rule "
+              "(post-win-queue.md §9.3)");
+
+// Does the filter run again after this kind finishes (R1)?
+constexpr bool clears_after_win(ActionKind k) {
+  return post_win_rule(k) == PostWinRule::KeptAndClears;
+}
 
 // A small, clone-safe tagged value. No closures, no pointers into state —
 // actors and targets are slot indices / enums. Extend fields as kinds demand
@@ -208,6 +331,12 @@ struct Action {
   CostLayer discount_layer = CostLayer::None;
   MoveName move = MoveName::None;  // RewriteIntent payload
   bool card_block = false;  // GainBlock from a played card: apply Dex/Frail
+  // ExhaustCard / DiscardCard that is the played card's own pile move, StS's
+  // UseCardAction, which survives the post-win filter when other exhausts and
+  // discards do not (post-win-queue.md §9.4). Set only where a played card is
+  // sent to its pile: handle_play_card, resolve_queued_play and
+  // resolve_end_of_turn_card.
+  bool uses_card = false;
   // ApplyDebuff on the player: StS's isSourceMonster argument, set by a player
   // effect. Doubt and Shame construct their Weak and Frail with it true, so a
   // new one starts just applied (curse-effects.md §3.2). An enemy actor implies
@@ -254,6 +383,21 @@ struct Action {
   }
 };
 
+// Does this queued action survive the post-win filter (post-win-queue.md §9)?
+constexpr bool kept_after_win(const Action& a) {
+  switch (post_win_rule(a.kind)) {
+    case PostWinRule::Kept:
+    case PostWinRule::KeptAndClears:
+      return true;
+    case PostWinRule::KeptIfUsesCard:
+      return a.uses_card;
+    case PostWinRule::Removed:
+    case PostWinRule::Unclassified:
+      return false;
+  }
+  return false;
+}
+
 // Fixed-capacity ring buffer (no steady-state allocation — constraint §3.3).
 // push_back ≈ StS addToBottom (the default); push_front ≈ addToTop
 // ("immediately next"). Capacity covers the worst realistic card (X-cost
@@ -281,6 +425,21 @@ class ActionQueue {
     head_ = (head_ + 1) % kCapacity;
     --count_;
     return a;
+  }
+
+  int size() const { return count_; }
+
+  // Keep, in order, the actions from position `from` on that `keep` accepts;
+  // the ones before `from` are untouched. The post-win filter
+  // (post-win-queue.md §9.2) is the one user.
+  template <typename Keep>
+  void retain(Keep keep, int from = 0) {
+    int out = from;
+    for (int i = from; i < count_; ++i) {
+      const Action a = buf_[(head_ + i) % kCapacity];
+      if (keep(a)) buf_[(head_ + out++) % kCapacity] = a;
+    }
+    count_ = out;
   }
 
  private:

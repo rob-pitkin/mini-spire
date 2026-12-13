@@ -123,7 +123,13 @@ them in front. Pinned by a test with Pocketwatch. Turn 1 keeps
 `CombatStartPostDraw`: no power is up at the start of a fight, and Toolbox's
 pause needs the opening draw to be an action.
 
-**Fight end.** The queue is cleared, as a pending choice already is.
+**Fight end.** The queue is cleared, as a pending choice already is. StS's
+`cardPlayable` is false for every card once all monsters are dying, so a
+queued card never plays after the last kill. The exception is the end-of-turn
+cards (Burn, Decay, Regret, Doubt, Shame): StS plays them with
+`dontTriggerOnUseCard`, past `cardPlayable`, so a fight won before or during
+them is decided only once they have all played (post-win-queue.md §4 D2,
+2026-12-13).
 
 **Removed.** The `PlayCard` action and its three modes. Card plays from inside a
 resolution all go through the queue.

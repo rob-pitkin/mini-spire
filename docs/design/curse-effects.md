@@ -204,13 +204,19 @@ any unblocked damage, before Buffer.
   Runic Pyramid). `DiscardHand` loses its Burn branch. Step 1b's ticks follow
   as today.
 
-Terminal checks run after each phase, as today after the one drain. A fight
-that ends in Phase A (Stone Calendar's 52 on turn 7) ends before the
-end-of-turn cards play. They are left unplayed: `apply_action`'s
-`play_queued_cards`, which runs after `handle_end_turn` returns, clears the
-queue of a finished fight, the rule `card-queue.md` already has for "Fight
-end". An explicit clear in Phase A was tried and removed: mutation-testing it
-showed it had no effect.
+Terminal checks run after each phase, as today after the one drain, with one
+exception. **Reversed 2026-12-13 (Rob, #74 P3; post-win-queue.md §4 D2):** a
+fight that Stone Calendar's 52 wins in Phase A does not end before the
+end-of-turn cards play. StS queues them with `dontTriggerOnUseCard`, which
+`getNextAction` lets through without `cardPlayable`, so they play after the
+last kill, and Burn's damage can still lose the fight. The win is decided
+after Phase B, and the turn then stops: Phase C and the enemy turn never come
+(post-win-queue.md §2 S4). The same holds when an end-of-turn card itself
+kills (Burn's HP loss, Runic Cube's draw, Fire Breathing): the rest still play.
+
+This section used to say the reverse: a Phase A win left the end-of-turn cards
+unplayed, under `card-queue.md`'s "Fight end" rule. That rule is right for
+ordinary queued cards and wrong for these.
 
 **As built.** `resolve_end_of_turn_card` in `turn_loop.cc`, reached from
 `resolve_queued_play` when the entry's `end_of_turn` flag is set.
@@ -410,7 +416,9 @@ engine-wide change, as its own commit between the two.
   worth the 2 Burn took.
 - Runic Cube's draw from Burn's damage is discarded with the hand.
 - Metallicize, Plated Armor and Orichalcum block lands before Burn.
-- A fight Stone Calendar wins in Phase A leaves the Burn unplayed.
+- A fight Stone Calendar wins in Phase A leaves the Burn unplayed. (Reversed
+  2026-12-13: the Burn plays. Now `EndOfTurnOrder.AStoneCalendarWin*`; see
+  post-win-queue.md §10.)
 - End-of-turn cards are not card plays: Ink Bottle at 9 stays at 9.
 - Regret: two Regrets, a Burn and a Strike cost 4 + 4 + 2. Regret ignores
   block, fires Rupture, and leaves the hand under Runic Pyramid.
@@ -458,6 +466,8 @@ engine-wide change, as its own commit between the two.
 
 One mutation was equivalent: clearing the card queue when the fight ends in
 Phase A. `apply_action` already clears it, so the clear was removed (§3.1).
+(Since 2026-12-13 a Phase A win no longer ends the fight before Phase B, so
+there is no such clear to test.)
 
 ### 5.2 Step 2, as built
 

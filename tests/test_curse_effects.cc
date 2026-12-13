@@ -47,6 +47,20 @@ void end_turn_then_win(CombatState& s) {
   ASSERT_EQ(s.outcome, Outcome::Won) << "Combust should have ended the fight";
 }
 
+// The same, but the win comes on the enemy's turn: its Chomp lands into Thorns,
+// which kills it. Phase C has then run in full. Combust's kill above comes
+// BEFORE the end-of-turn discard, which StS then removes
+// (clearPostCombatActions; post-win-queue.md §9), so a test that watches the
+// hand being discarded needs this one.
+void end_turn_then_win_on_enemy_turn(CombatState& s) {
+  s.enemies[0].hp = 1;
+  s.enemies[0].current_block = 0;
+  s.enemies[0].last_move = MoveName::Chomp;
+  s.character.powers[Power::Thorns] = 1;
+  ASSERT_TRUE(apply_action(s, kEndTurnAction));
+  ASSERT_EQ(s.outcome, Outcome::Won) << "Thorns should have ended the fight";
+}
+
 int count_in(const std::vector<Card>& pile, CardId id) {
   int n = 0;
   for (const Card& c : pile) {
@@ -96,7 +110,7 @@ TEST(EndOfTurnOrder, RunicCubesDrawFromBurnIsDiscardedWithTheHand) {
   s.current_hand.push_back(Card{CardId::Burn});
   for (int i = 0; i < 5; ++i) s.draw_pile.push_back(Card{CardId::Defend});
 
-  end_turn_then_win(s);
+  end_turn_then_win_on_enemy_turn(s);
 
   ASSERT_EQ(s.draw_pile.size(), 4u) << "Runic Cube did not draw";
   EXPECT_TRUE(s.current_hand.empty()) << "the drawn card was kept";
@@ -140,10 +154,12 @@ TEST(EndOfTurnOrder, OrichalcumBlockLandsBeforeBurn) {
   EXPECT_EQ(s.character.current_block, 4);
 }
 
-// Stone Calendar ends the fight in the first phase, before the end-of-turn
-// cards play: they are left unplayed, and the queue is not left holding them
-// (card-queue.md, "Fight end").
-TEST(EndOfTurnOrder, AFightWonBeforeTheEndOfTurnCardsPlayLeavesThemUnplayed) {
+// Stone Calendar kills every enemy in the first phase, and the end-of-turn
+// cards still play: StS queues them with dontTriggerOnUseCard, which
+// getNextAction lets through without cardPlayable (post-win-queue.md §4 D2,
+// Rob 2026-12-13). This reversed an earlier rule that left them unplayed.
+// The Burn then goes to the discard pile, its UseCardAction kept by the filter.
+TEST(EndOfTurnOrder, AStoneCalendarWinStillPlaysTheEndOfTurnCards) {
   CombatState s = fight();
   s.relics.push_back(HeldRelic{RelicId::StoneCalendar, 0});
   s.turn_number = kStoneCalendarTurn;
@@ -153,8 +169,83 @@ TEST(EndOfTurnOrder, AFightWonBeforeTheEndOfTurnCardsPlayLeavesThemUnplayed) {
   ASSERT_TRUE(apply_action(s, kEndTurnAction));
 
   EXPECT_EQ(s.outcome, Outcome::Won);
-  EXPECT_EQ(s.character.hp, 80);
+  EXPECT_EQ(s.character.hp, 78) << "the Burn did not play";
   EXPECT_TRUE(s.card_queue.empty());
+  EXPECT_EQ(count_in(s.discard_pile, CardId::Burn), 1);
+}
+
+// Regret plays too, for the hand size when it was queued.
+TEST(EndOfTurnOrder, AStoneCalendarWinStillCostsRegretsHpLoss) {
+  CombatState s = fight();
+  s.relics.push_back(HeldRelic{RelicId::StoneCalendar, 0});
+  s.turn_number = kStoneCalendarTurn;
+  s.enemies[0].hp = 10;
+  s.current_hand.push_back(Card{CardId::Regret});
+  s.current_hand.push_back(Card{CardId::Strike});
+
+  ASSERT_TRUE(apply_action(s, kEndTurnAction));
+
+  EXPECT_EQ(s.outcome, Outcome::Won);
+  EXPECT_EQ(s.character.hp, 78);
+}
+
+// A Burn after the win can still kill the player, and a death after the last
+// kill is a loss (StS's DeathScreen sets is_victory = false).
+TEST(EndOfTurnOrder, ABurnAfterAStoneCalendarWinCanLoseTheFight) {
+  CombatState s = fight();
+  s.relics.push_back(HeldRelic{RelicId::StoneCalendar, 0});
+  s.turn_number = kStoneCalendarTurn;
+  s.enemies[0].hp = 10;
+  s.character.hp = 2;
+  s.current_hand.push_back(Card{CardId::Burn});
+
+  ASSERT_TRUE(apply_action(s, kEndTurnAction));
+
+  EXPECT_EQ(s.character.hp, 0);
+  EXPECT_EQ(s.outcome, Outcome::Lost);
+}
+
+// An end-of-turn card can kill too: Burn's HP loss makes Runic Cube draw a
+// Wound, and Fire Breathing hits every enemy. The second Burn still plays.
+// Its own Runic Cube draw comes after the kill, and the Burn's damage action
+// filters it out.
+TEST(EndOfTurnOrder, AnEndOfTurnCardThatKillsDoesNotStopTheRest) {
+  CombatState s = fight();
+  s.enemies[0].hp = 5;
+  s.relics.push_back(HeldRelic{RelicId::RunicCube, 0});
+  s.character.powers[Power::FireBreathing] = 10;
+  s.current_hand.push_back(Card{CardId::Burn});
+  s.current_hand.push_back(Card{CardId::Burn});
+  s.draw_pile.push_back(Card{CardId::Defend});
+  s.draw_pile.push_back(Card{CardId::Wound});  // the top: back() is drawn first
+
+  ASSERT_TRUE(apply_action(s, kEndTurnAction));
+
+  EXPECT_EQ(s.outcome, Outcome::Won);
+  EXPECT_EQ(s.character.hp, 76) << "both Burns: 2 + 2";
+  EXPECT_EQ(count_in(s.draw_pile, CardId::Defend), 1)
+      << "the second Burn's Runic Cube draw ran after the kill";
+}
+
+// The turn does not end after a Phase A win: StS's updateInput, which alone
+// ends a turn, runs only while a monster lives (§2 S4). So nothing in Phase C
+// runs, Combust's HP loss included.
+TEST(EndOfTurnOrder, AStoneCalendarWinSkipsTheRestOfTheTurn) {
+  CombatState s = fight();
+  s.relics.push_back(HeldRelic{RelicId::StoneCalendar, 0});
+  s.turn_number = kStoneCalendarTurn;
+  s.enemies[0].hp = 10;
+  s.character.powers[Power::Combust] = 1;
+  s.character.combust_casts = 1;
+  s.current_hand.push_back(Card{CardId::Burn});
+  s.current_hand.push_back(Card{CardId::Strike});
+
+  ASSERT_TRUE(apply_action(s, kEndTurnAction));
+
+  EXPECT_EQ(s.outcome, Outcome::Won);
+  EXPECT_EQ(s.character.hp, 78) << "only the Burn: no Combust";
+  EXPECT_EQ(count_in(s.current_hand, CardId::Strike), 1)
+      << "the end-of-turn discard ran";
 }
 
 // The end-of-turn cards are played with dontTriggerOnUseCard: they are not

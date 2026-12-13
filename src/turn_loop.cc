@@ -610,6 +610,7 @@ void handle_play_card(CombatState& state, CardId card_id, int target,
     // above a ladder's cap the overflow counters keep the damage exact, and a
     // this-combat cost discount must ride back into the pile too.
     pile_move.carry(played);
+    pile_move.uses_card = true;  // UseCardAction: kept after a win (§9.4)
     has_pile_move = true;
     if (!defers_pile_move) q.push_back(pile_move);
   }
@@ -835,23 +836,11 @@ void handle_play_card(CombatState& state, CardId card_id, int target,
       a.amount = ctx.unblocked_damage_dealt;
       late.push_back(a);
     }
-    // Feed: "If Fatal" — max HP only if this card's damage killed something.
-    // None of the Act 1 roster are minions, the only case StS excludes.
-    if (data.max_hp_on_kill > 0 && ctx.died_count > 0) {
-      Action a;
-      a.kind = ActionKind::GainMaxHp;
-      a.amount = data.max_hp_on_kill;
-      late.push_back(a);
-    }
-    // Hand of Greed: "If Fatal, gain 20 Gold" — the same shape as Feed, and
-    // late for the same reason: whether the card killed anything is only known
-    // once its damage has resolved.
-    if (data.gold_on_kill > 0 && ctx.died_count > 0) {
-      Action a;
-      a.kind = ActionKind::GainGold;
-      a.amount = data.gold_on_kill;
-      late.push_back(a);
-    }
+    // Feed's max HP and Hand of Greed's gold used to be late effects here too.
+    // They now come from the killing hit itself (the DealDamage executor), as
+    // FeedAction and GreedAction do (post-win-queue.md §4 D6). Reaper's heal
+    // stays: VampireDamageAllEnemiesAction queues its HealAction with
+    // addToBot, behind the card's other actions.
     if (!late.empty()) drain(state, late, ctx);
   }
 
@@ -1032,15 +1021,21 @@ void handle_end_turn(CombatState& state) {
     process_deaths(state, ctx);  // Stone Calendar can kill
     check_character_terminal(state);
     if (state.outcome != Outcome::InProgress) return;
-    check_enemy_terminal(state);
-    // A fight over before they play leaves them unplayed, as for any card
-    // waiting in the queue (card-queue.md, "Fight end"): apply_action's
-    // play_queued_cards, which runs after this returns, clears the queue of a
-    // finished fight.
-    if (state.outcome != Outcome::InProgress) return;
+    // No win is declared here. If Stone Calendar killed every enemy, the
+    // end-of-turn cards still play: they are queued with dontTriggerOnUseCard,
+    // which getNextAction lets through without cardPlayable (post-win-queue.md
+    // §4 D2, Rob 2026-12-13, reversing curse-effects.md §3's first rule). The
+    // outcome must stay InProgress until they have, because drain clears the
+    // card queue once a fight is over.
   }
   // Phase B — the queued end-of-turn cards play, each its own drain.
   play_queued_cards(state);
+  if (state.outcome != Outcome::InProgress) return;
+  // A fight won in Phase A, or by an end-of-turn card (Burn's HP loss, Runic
+  // Cube's draw, Fire Breathing), ends here. The turn does not end: StS's
+  // updateInput, the only thing that ends a turn, runs only while a monster
+  // lives (§2 S4), so Phase C and the enemy turn never come.
+  check_enemy_terminal(state);
   if (state.outcome != Outcome::InProgress) return;
   // Phase C — AbstractRoom.endTurn: the atEndOfTurn powers (Combust, Regen,
   // Rage, Ritual), The Bomb, then the hand: ethereal exhausts, the rest discard.
@@ -1122,7 +1117,8 @@ void handle_end_turn(CombatState& state) {
     drain(state, q, ctx);
     // Flame Barrier can kill the attacker mid-drain, and a Juggernaut or
     // Combust tick can kill anything (ROB-90). Fire the on-death hooks before
-    // the terminal check, so a Spore Cloud from the last enemy still lands.
+    // the terminal check, so a Spore Cloud lands while another enemy lives (on
+    // the last death StS applies none; post-win-queue.md §4 D4).
     process_deaths(state, ctx);
 
     // 2c. Terminal check — an enemy attack may have killed the player.
@@ -1797,12 +1793,16 @@ void resolve_end_of_turn_card(CombatState& state, const QueuedPlay& p) {
   Action move{ActionKind::DiscardCard};
   move.carry(p.instance);
   move.card_free_once = false;  // UseCardAction.update spends it (§6.27)
+  move.uses_card = true;        // and survives a win (post-win-queue.md §9.4)
   q.push_back(move);
   drain(state, q, ctx);
   process_deaths(state, ctx);
+  // The player's death only. A win is decided once every end-of-turn card has
+  // played, by handle_end_turn after Phase B: StS plays these past the last
+  // kill (dontTriggerOnUseCard skips cardPlayable), so one that kills, through
+  // Runic Cube's draw and Fire Breathing, must not stop the rest
+  // (post-win-queue.md §4 D2).
   check_character_terminal(state);
-  if (state.outcome != Outcome::InProgress) return;
-  check_enemy_terminal(state);
 }
 
 // One card from the card queue — GameActionManager's card branch for a card
@@ -1840,6 +1840,7 @@ void resolve_queued_play(CombatState& state, const QueuedPlay& p) {
     Action move;
     move.kind = exhausts ? ActionKind::ExhaustCard : ActionKind::DiscardCard;
     move.carry(p.instance);
+    move.uses_card = true;  // that UseCardAction (post-win-queue.md §9.4)
     // That UseCardAction still clears freeToPlayOnce, which it does whether
     // or not dontTriggerOnUseCard is set (§6.27).
     move.card_free_once = false;

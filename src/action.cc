@@ -490,6 +490,14 @@ int count_living(const CombatState& state) {
   return n;
 }
 
+}  // namespace
+
+bool every_enemy_dead(const CombatState& state) {
+  return count_living(state) == 0;
+}
+
+namespace {
+
 // Sadistic Nature: an enemy the player just debuffed takes fixed damage.
 // Pushed, never applied here, and only for a debuff that LANDED — StS deals
 // nothing when Artifact eats it.
@@ -688,6 +696,12 @@ void fire_enemy_hooks(CombatState& state, int slot, Hook hook, ActionQueue& q) {
     TriggeredEffect& fx = effects[i];
     if (fx.trigger != which) continue;
     if (fx.once && fx.fired) continue;
+    // Spore Cloud, the one OnDeath trigger (enemy.cc, the Fungi Beast):
+    // SporeCloudPower.onDeath returns at once when isBattleEnding(), and die()
+    // has already marked the dying monster. So the fight's last death applies
+    // no Vulnerable (post-win-queue.md §4 D4). A new OnDeath trigger needs its
+    // own StS power checked before it inherits this.
+    if (which == Trigger::OnDeath && every_enemy_dead(state)) continue;
     // Guard: fire only while the enemy is asleep (Lagavulin's damage-wake; a
     // first hit AFTER a self-wake must not re-stun it mid-cycle).
     if (fx.requires_asleep && !state.enemies[slot].is_asleep) continue;
@@ -2146,7 +2160,30 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
       // Player -> enemy. The amount is final: handle_play_card computed it
       // when the card was played (curse-effects.md §3.8), so Strength gained
       // since — Red Skull's +3 from a loss mid-card — does not reach this hit.
+      const bool target_was_alive = valid_enemy_slot(state, a.target) &&
+                                    state.enemies[a.target].hp > 0;
       player_attack_enemy(state, a.target, a.amount, q, ctx);
+      // Feed and Hand of Greed: "If Fatal". FeedAction raises max HP, and
+      // GreedAction adds the gold, inside the action that killed, straight
+      // after damage(), so both come before anything queued behind the card,
+      // Sharp Hide's thorns included (post-win-queue.md §4 D6). Staged last,
+      // so they run before what the hit itself staged, as an immediate call
+      // would. None of the Act 1 roster are minions, the one case StS
+      // excludes.
+      if (target_was_alive && state.enemies[a.target].hp <= 0 &&
+          a.card != CardId::None) {
+        const CardData& card = CARD_DATABASE.at(a.card);
+        if (card.max_hp_on_kill > 0) {
+          Action feed = make_action(ActionKind::GainMaxHp);
+          feed.amount = card.max_hp_on_kill;
+          stage_top(state, feed);
+        }
+        if (card.gold_on_kill > 0) {
+          Action greed = make_action(ActionKind::GainGold);
+          greed.amount = card.gold_on_kill;
+          stage_top(state, greed);
+        }
+      }
       break;
     }
     case ActionKind::DamageRandomEnemyAttack: {
@@ -2842,7 +2879,15 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
       }
       break;
     }
-    case ActionKind::CardPlayedHook:
+    case ActionKind::CardPlayedHook: {
+      // StS runs these hooks (onUseCard, onPlayCard) when the card is played,
+      // before any of its damage lands, so what they queue is already waiting
+      // when a kill's filter runs. This executor runs after the damage, so if
+      // the card killed every enemy, what it queues is filtered here instead
+      // (post-win-queue.md §9.2, R3). The counters it bumps directly are
+      // direct calls in StS too, and stay.
+      const bool after_win = every_enemy_dead(state);
+      const int hooks_from = q.size();
       // Which types have been played this turn, for Art of War (no Attack) and
       // Orange Pellets (all three). Recorded here rather than at translation so
       // a card played from inside a resolution — Havoc, Mayhem, Double Tap —
@@ -2922,7 +2967,11 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
           q.push_back(thorns);
         }
       }
+      // Every listener above queues with push_back, so what they queued is
+      // exactly the tail from hooks_from on. Sharp Hide's damage is kept.
+      if (after_win) q.retain(kept_after_win, hooks_from);
       break;
+    }
     case ActionKind::RequestChoice: {
       const ChoiceKind requested = static_cast<ChoiceKind>(a.amount);
       if (requested == ChoiceKind::DiscoverCard ||
@@ -3538,6 +3587,14 @@ void drain(CombatState& state, ActionQueue& q, ResolutionContext& ctx) {
       q.push_front(state.staged_top[i]);
     }
     state.staged_top_count = 0;
+    // The post-win filter (post-win-queue.md §9.2, R1). StS's damage actions
+    // end with `if (areMonstersBasicallyDead()) clearPostCombatActions()`, so
+    // every one that finishes while all monsters are dying filters again, and
+    // what its hit queued with addToTop (the staged actions above) is filtered
+    // with the rest. An action queued after a filter survives until the next.
+    if (clears_after_win(a.kind) && every_enemy_dead(state)) {
+      q.retain(kept_after_win);
+    }
     if (state.outcome != Outcome::InProgress) {
       // Terminal short-circuit. A fight that ended mid-resolution discards any
       // pending choice: death takes precedence, and answering a choice on a
