@@ -316,6 +316,9 @@ the mutations were planned, catches Inflame's Strength.
     counted, then discarded by the reset, as in StS.
 - **Sharp Hide:** after an Attack card's own actions, once per card, as
   THORNS damage. Block takes it and Flame Barrier does not answer it.
+  - A Guardian that the card has just killed still deals it. Step 3 skipped
+    that case, which turned a loss into a win at 3 HP. Fixed under #74
+    (post-win-queue.md §4 D1).
 - **Both powers in the observation.**
   - They are enemy powers 8 and 9.
   - The player block carries them too, as zeros, because it carries every

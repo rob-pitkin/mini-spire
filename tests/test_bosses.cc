@@ -559,6 +559,37 @@ TEST(TheGuardian, SharpHideIsThornsDamage) {
   EXPECT_EQ(s.enemies[0].hp, 240 - 12);
 }
 
+// The Attack that kills the Guardian still takes Sharp Hide's damage: StS
+// queued it when the card was played, and the kill does not remove it
+// (post-win-queue.md §4 D1).
+TEST(TheGuardian, SharpHideHitsBackForTheKillingAttack) {
+  std::mt19937 rng(36);
+  Enemy g = closed_guardian(rng);
+  g.powers[Power::SharpHide] = 3;
+  g.hp = 6;
+  CombatState s = against(std::move(g));
+  const int hp = s.character.hp;
+  play(s, CardId::Strike);
+  EXPECT_EQ(s.enemies[0].hp, 0);
+  EXPECT_EQ(hp - s.character.hp, 3);
+  EXPECT_EQ(s.outcome, Outcome::Won);
+}
+
+// At 3 HP that damage kills the player, and a death after the last kill is a
+// loss (StS's DeathScreen sets is_victory = false).
+TEST(TheGuardian, AKillingAttackAtThreeHpLosesTheFight) {
+  std::mt19937 rng(37);
+  Enemy g = closed_guardian(rng);
+  g.powers[Power::SharpHide] = 3;
+  g.hp = 6;
+  CombatState s = against(std::move(g));
+  s.character.hp = 3;
+  play(s, CardId::Strike);
+  EXPECT_EQ(s.enemies[0].hp, 0);
+  EXPECT_EQ(s.character.hp, 0);
+  EXPECT_EQ(s.outcome, Outcome::Lost);
+}
+
 // Both powers are observed with their amounts, as the player sees them.
 TEST(TheGuardian, ItsPowersAreObserved) {
   std::mt19937 rng(34);

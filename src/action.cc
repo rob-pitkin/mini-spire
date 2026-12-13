@@ -2903,10 +2903,18 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
       }
       // Sharp Hide (SharpHidePower.onUseCard): once per Attack card played,
       // thorns damage to the player, after the card's own actions.
+      //
+      // A Guardian this card has just killed still deals it. StS queues the
+      // damage in UseCardAction's constructor, which runs when the card is
+      // played, before any of the card's damage lands, and its monster loop
+      // has no alive check. The kill does not remove it (DAMAGE-type actions
+      // survive clearPostCombatActions), and THORNS damage lands whatever
+      // its source's state. So no hp check here: at 3 HP, a Strike that
+      // kills the Guardian loses the fight (post-win-queue.md §4 D1).
       if (CARD_DATABASE.at(a.card).type == CardType::Attack) {
         for (std::size_t i = 0; i < state.enemies.size(); ++i) {
           const int hide = get_status(state.enemies[i].powers, Power::SharpHide);
-          if (state.enemies[i].hp <= 0 || hide <= 0) continue;
+          if (hide <= 0) continue;
           Action thorns{ActionKind::DealFixedDamage};
           thorns.actor = static_cast<int>(i);
           thorns.target = kPlayerSlot;
