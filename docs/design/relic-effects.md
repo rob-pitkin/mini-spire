@@ -1641,7 +1641,9 @@ above its printed cost (a 0-cost card can roll 3), but they roll at most 3, and
 every other writer sets a cost at or below the printed one. This sentence used
 to say that nothing raises a cost above its printed value, which Confusion
 contradicts. X-cost and unplayable cards appear in no cost plane:
-their cost never changes, so their CardId already says it.
+their cost never changes, so their CardId already says it. (#29, 2026-12-13:
+the draw, discard and exhaust piles have the same five planes each, since the
+pile screens show each copy's cost too; `pile-costs.md`.)
 
 ### 6.28 Snecko Eye
 

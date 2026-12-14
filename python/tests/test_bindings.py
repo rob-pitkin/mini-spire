@@ -111,8 +111,13 @@ def test_obs_size_matches_its_component_blocks():
     # Recomputes OBS_SIZE from its parts, so a block that grows without the total
     # being updated (or vice versa) cannot pass quietly.
     env_cls = _core.CombatEnv
-    # 4 piles + one hand plane per effective cost (relic-effects.md §6.28)
-    piles = (4 + env_cls.NUM_COST_PLANES) * env_cls.NUM_CARD_TYPES
+    # 4 pile counts, then each pile's copies at each effective cost: the
+    # hand's (relic-effects.md §6.28), then the draw, discard and exhaust
+    # piles' (pile-costs.md, #29).
+    piles = (4 + 4 * env_cls.NUM_COST_PLANES) * env_cls.NUM_CARD_TYPES
+    assert env_cls.PILE_OBS_SIZE == piles
+    assert env_cls.NUM_PILE_PLANES == 24
+    assert [env_cls.cost_plane(p, 0) for p in range(4)] == [4, 9, 14, 19]
     # An 8-float header (potion-effects.md §3.3), then per option slot:
     # occupied, card id, damage, cost column (v2-spec.md §6.5), then a count of
     # staged picks per card type.

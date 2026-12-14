@@ -88,8 +88,9 @@ class CombatEnv {
   //   player status [7 : 7 + kPlayerStatusSize]   debuffs then ALL powers
   //   enemies       [.. : .. + kMaxEnemies*kEnemyObsStride]  kMaxEnemies blocks
   //   piles         [.. : .. + kNumPilePlanes*kNumCardTypes]
-  //                         hand/draw/discard/exhaust, then the hand's copies
-  //                         at each effective cost 0..kMaxCardCost
+  //                         hand/draw/discard/exhaust, then each pile's copies
+  //                         at each effective cost 0..kMaxCardCost, the hand's
+  //                         first (cost_plane)
   //   turn          [last]
   // Each enemy block (kEnemyObsStride floats): is_alive, hp, block,
   // status(kEnemyStatusSize), intent(kEnemyIntentSize), kind(one-hot over
@@ -138,17 +139,26 @@ class CombatEnv {
                                          kEnemyIntentSize +
                                          kEnemyKindSize;
   // Per-card-type count vectors: the four piles (hand/draw/discard/exhaust),
-  // then one plane per COST — "how many copies of type T in hand cost k right
-  // now", k = 0..kMaxCardCost (relic-effects.md §6.28).
+  // then, for each pile in that order, one plane per COST — "how many copies
+  // of type T in this pile show cost k", k = 0..kMaxCardCost
+  // (relic-effects.md §6.28 for the hand; pile-costs.md for the piles, #29).
   //
-  // A human reads each card's cost off the card, and under Snecko Eye every
-  // copy can show a different one, so a single "free this turn" plane (ROB-40
-  // B3) no longer says what is visible; Enlightenment's 1s never fit in it
-  // either. X-cost and unplayable cards appear in no cost plane: their cost
-  // never changes, so the card type already says it (observation-space.md §1).
+  // A human reads each card's cost off the card, in the hand and in each pile
+  // screen, and under Snecko Eye every copy can show a different one, so a
+  // single "free this turn" plane (ROB-40 B3) no longer says what is visible;
+  // Enlightenment's 1s never fit in it either. X-cost and unplayable cards
+  // appear in no cost plane: their cost never changes, so the card type
+  // already says it (observation-space.md §1).
   static constexpr int kNumCostPlanes = kMaxCardCost + 1;
-  static constexpr int kNumPilePlanes = 4 + kNumCostPlanes;
+  static constexpr int kNumPiles = 4;  // hand, draw, discard, exhaust
+  static constexpr int kNumPilePlanes = kNumPiles + kNumPiles * kNumCostPlanes;
   static constexpr int kPileObsSize = kNumPilePlanes * kNumCardTypes;
+  // The plane, within the pile block, of pile `pile`'s copies at cost `cost`
+  // (pile 0 = hand, 1 = draw, 2 = discard, 3 = exhaust). The one place that
+  // knows where a cost plane sits; the hand's are planes 4..8, as before #29.
+  static constexpr int cost_plane(int pile, int cost) {
+    return kNumPiles + pile * kNumCostPlanes + cost;
+  }
 
   // Choice block (Stage 4c; docs/design/decision-points.md §5.2). An 8-float
   // header, one 4-float descriptor per option slot, then the staged picks.

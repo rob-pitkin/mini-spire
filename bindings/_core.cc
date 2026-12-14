@@ -739,6 +739,17 @@ PYBIND11_MODULE(_core, m) {
       .def_readonly_static("NUM_PLAYER_POWERS", &kNumPlayerPowers)
       .def_readonly_static("NUM_CARD_TYPES", &kNumCardTypes)
       .def_readonly_static("NUM_COST_PLANES", &CombatEnv::kNumCostPlanes)
+      // The pile block's shape (pile-costs.md, #29): NUM_PILE_PLANES planes of
+      // NUM_CARD_TYPES, starting at TURN_OBS_INDEX - PILE_OBS_SIZE. cost_plane
+      // names the plane of one pile's copies at one cost, so a feature
+      // extractor can reshape the block without re-deriving the order.
+      .def_readonly_static("NUM_PILES", &CombatEnv::kNumPiles)
+      .def_readonly_static("NUM_PILE_PLANES", &CombatEnv::kNumPilePlanes)
+      .def_readonly_static("PILE_OBS_SIZE", &CombatEnv::kPileObsSize)
+      .def_static("cost_plane", &CombatEnv::cost_plane, py::arg("pile"),
+                  py::arg("cost"),
+                  "Plane index, within the pile block, of pile `pile`'s copies "
+                  "at cost `cost` (pile 0 hand, 1 draw, 2 discard, 3 exhaust).")
       // Action-layout landmarks — the v2 layout (v2-spec.md §6). Every block's
       // first index is published so Python never re-derives one. END_TURN_ACTION
       // is the last index of the COMBAT block, not of the action space; never

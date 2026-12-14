@@ -250,14 +250,31 @@ Each builds its state; none depends on a random draw.
   between an enemy's Status and the next turn's draw, and that draw is never
   empty (the Status is in the discard), so it runs C5 before any decision.
 
-**Step 2, the planes:** not built yet; its own commit.
+**Step 2, the planes (option A, appended, Q3).**
+- `combat_env.h`: `kNumPiles`, `kNumPilePlanes` 24, and `cost_plane(pile,
+  cost)`, the one place that knows where a cost plane sits.
+- `combat_env.cc`: the cost-plane pass over all four piles; the wrong comment
+  is gone. The scale was already the pile block's 10 over the whole block.
+- `run_obs.h`: 8,502 and 10,878, `kLayoutVersion` 5. The layout digest now
+  also covers where each pile's cost planes start and `kNumCostPlanes`, since a
+  reordering keeps every size.
+- Bindings: `NUM_PILES`, `NUM_PILE_PLANES`, `PILE_OBS_SIZE`, `cost_plane`.
+- Docs: observation-space.md, relic-effects.md §6.27's cost-plane paragraph,
+  run-env.md §4.2, v2-spec's observation size. bosses.md is unchanged: its §5
+  has no size total, and the sizes in its §10 are a dated record of what step
+  3 built.
 
-**Tests.** `tests/test_pile_costs.cc`: `CorruptionWrites.*` (11). C++
-1868/1868, pytest 220/220.
+**Tests.** `tests/test_pile_costs.cc`: `CorruptionWrites.*` (11) and
+`PileCostPlanes.*` (9). C++ 1877/1877, pytest 220/220.
 
-**Mutation check** (scratchpad `s29/mutate_c.py`):
+**Mutation check** (scratchpad `s29/mutate_c.py`, `s29/mutate_p.py`):
 - Step 1: 13, all caught: C1–C6 each removed, C3 applied to every arrival, C5
   without its turn-cost test, C6 widened to Attacks, the X-cost guard removed,
   the query restored, and Corruption put back in `fresh_copy_cost`. The X-cost
   guard is invisible through `instance_effective_cost`, which answers X before
   any layer, so the test checks the layer, which is what Confusion reads.
+- Step 2: 6, all caught: the hand's planes only, the draw and discard planes
+  swapped, X-cost and unplayable cards counted, the combat layer read instead
+  of the shown cost, the scale left at the old nine planes, and the plane order
+  changed. The last passes `PileCostPlanes.*`, which reads through the same
+  `cost_plane` it tests; the layout digest catches it.

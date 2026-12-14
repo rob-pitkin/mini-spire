@@ -42,6 +42,12 @@ std::vector<int> layout() {
             CombatEnv::kChoiceHeaderSize, CombatEnv::kChoiceSlotStride,
             CombatEnv::kPotionObsIndex, CombatEnv::kPotionObsSize,
             CombatEnv::kRelicObsIndex, CombatEnv::kRelicObsSize});
+  // Where each pile's cost planes start inside the pile block (#29): a
+  // reordering keeps every size above, so the planes are pinned on their own.
+  for (int pile = 0; pile < CombatEnv::kNumPiles; ++pile) {
+    v.push_back(CombatEnv::cost_plane(pile, 0));
+  }
+  v.push_back(CombatEnv::kNumCostPlanes);
   v.insert(v.end(),
            {RunObs::kPrefixSize, RunObs::kPhaseIndex, RunObs::kScalarsIndex,
             RunObs::kEventParamsIndex, RunObs::kMasterDeckIndex,
@@ -59,8 +65,8 @@ std::vector<int> layout() {
 TEST(Layout, TheVersionIsPinnedToTheLayout) {
   // If this fails, the observation or action layout changed. Bump
   // kLayoutVersion (run_obs.h), then re-pin both numbers here, together.
-  EXPECT_EQ(kLayoutVersion, 4);
-  EXPECT_EQ(digest(layout()), 3501331632649104408ull)
+  EXPECT_EQ(kLayoutVersion, 5);
+  EXPECT_EQ(digest(layout()), 15780619848634187470ull)
       << "digest " << digest(layout());
 }
 

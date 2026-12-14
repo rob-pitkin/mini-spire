@@ -251,6 +251,9 @@ Independent of family A; some subset is needed under *any* hand decision.
   > (Blood for Blood), pinned by a test; X-cost and unplayable cards appear in
   > no cost plane, since their cost never changes and their type carries it.
   > The counts in §9.4 below are the historical before/after of this section.
+  > (#29, 2026-12-13: the draw, discard and exhaust piles got the same five
+  > planes each, because a human reads each copy's cost off the pile screens
+  > too. `pile-costs.md`.)
 - **B4 — defer #3**: the discount is turn-scoped and self-inflicted (the agent
   just played Infernal Blade); accept as a recorded gap. Cheaper, but it is the
   exact "predicted cost 1, paid 0" mismatch the parity principle calls a defect.

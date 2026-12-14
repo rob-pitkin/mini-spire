@@ -89,7 +89,7 @@ the observation scaled by default by published constants and
 | `POTIONS` | 33 |
 | `EVENTS` | 25 |
 | `EVENT_OPTIONS` | 56 (§6.3) |
-| **observation** | **6,813 floats** (3.84× v1.0.0's 1,772), of which `CombatEnv`'s is the first 4,437 (`run-env.md` §4.2; 6,761 before the bosses' +52, `bosses.md` §8–10) |
+| **observation** | **10,878 floats** (6.14× v1.0.0's 1,772), of which `CombatEnv`'s is the first 8,502 (`run-env.md` §4.2; 6,761 before the bosses' +52, `bosses.md` §8–10; 6,813 before #29's pile cost planes, +4,065, `pile-costs.md`) |
 | **action space** | **8,691** (78% of it the combat card × cost × target block, §6.5; 2,135 before the cost dimension) |
 
 Every one of these is **Act 1-reachable content only** — no reserved indices for

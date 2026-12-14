@@ -137,11 +137,12 @@ static_assert(CombatEnv::kChoiceKindScale == kNumChoiceKinds + kNumRunScreenKind
 // 2: the Slime Boss's enemy kind and block 16, the boss (bosses.md step 1).
 // 3: Hexaghost's enemy kind, the intent's hit count and Burn+ (step 2).
 // 4: the Guardian's enemy kind, and Mode Shift and Sharp Hide (step 3).
-inline constexpr int kLayoutVersion = 4;
+// 5: cost planes for the draw, discard and exhaust piles (pile-costs.md, #29).
+inline constexpr int kLayoutVersion = 5;
 
-static_assert(RunObs::kPrefixSize == 4437, "the prefix is CombatEnv's 4,437");
-static_assert(RunObs::kSize == 6813,
-              "the run observation is 6,813 floats (bosses.md §5). If this "
+static_assert(RunObs::kPrefixSize == 8502, "the prefix is CombatEnv's 8,502");
+static_assert(RunObs::kSize == 10878,
+              "the run observation is 10,878 floats (pile-costs.md). If this "
               "fires, a block changed size: update the design's table too.");
 
 }  // namespace minispire

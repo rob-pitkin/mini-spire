@@ -4,10 +4,15 @@
 // CorruptionWrites.*: StS writes Corruption's 0 into a Skill's cost layers at
 // six points, rather than answering "every Skill costs 0" as a query (§4.1,
 // C1–C6). A test per write.
+//
+// PileCostPlanes.*: the observation's cost planes for the draw, discard and
+// exhaust piles (§6, option A): each copy counted at the cost its pile screen
+// shows (§2).
 
 #include <gtest/gtest.h>
 
 #include "action.h"
+#include "combat_env.h"
 #include "query.h"
 #include "test_helpers.h"
 #include "turn_loop.h"
@@ -239,6 +244,155 @@ TEST(CorruptionWrites, AnAttackStillPays) {
   s.current_hand.push_back(Card{CardId::Strike});
   ASSERT_TRUE(apply_action(s, card_action(CardId::Strike, 0)));
   EXPECT_EQ(s.character.energy, 2);
+}
+
+// ======================================================= the pile cost planes
+
+constexpr int kHand = 0, kDraw = 1, kDiscard = 2, kExhaust = 3;
+
+// The count of `id` in pile `pile`'s cost plane `cost`, read through the
+// published layout, not re-derived.
+float plane(const CombatEnv& env, int pile, int cost, CardId id) {
+  const int pile_base = CombatEnv::kTurnObsIndex - CombatEnv::kPileObsSize;
+  const int first =
+      pile_base + CombatEnv::cost_plane(pile, cost) * kNumCardTypes;
+  return env.obs()[first + static_cast<int>(id)];
+}
+
+// Every cost plane of one pile, summed for one card type.
+float in_any_cost_plane(const CombatEnv& env, int pile, CardId id) {
+  float total = 0.0f;
+  for (int cost = 0; cost < CombatEnv::kNumCostPlanes; ++cost) {
+    total += plane(env, pile, cost, id);
+  }
+  return total;
+}
+
+// Blood for Blood in the draw pile drops a point per HP loss, and the draw
+// pile's plane shows it: the common case #29 is about.
+TEST(PileCostPlanes, BloodForBloodInTheDrawPileShowsItsDrop) {
+  CombatState s = fight();
+  s.draw_pile.push_back(Card{CardId::BloodForBlood});
+  Action loss{ActionKind::LoseHp};
+  loss.amount = 1;
+  run(s, loss);
+  run(s, loss);
+  CombatEnv env(s);
+  EXPECT_FLOAT_EQ(plane(env, kDraw, 2, CardId::BloodForBlood), 1.0f);
+  EXPECT_FLOAT_EQ(in_any_cost_plane(env, kDraw, CardId::BloodForBlood), 1.0f);
+}
+
+// Forethought's card at the bottom of the draw pile is free once: 0.
+TEST(PileCostPlanes, AForethoughtCardShowsZeroInTheDrawPile) {
+  CombatState s = fight();
+  Action under{ActionKind::PlaceOnBottomOfDraw};
+  under.carry(Card{CardId::Bash});
+  run(s, under);
+  CombatEnv env(s);
+  EXPECT_FLOAT_EQ(plane(env, kDraw, 0, CardId::Bash), 1.0f);
+}
+
+// A copy at 0 for the combat (Madness) keeps it in the discard and the
+// exhaust pile.
+TEST(PileCostPlanes, AMadnessCopyShowsZeroInTheDiscardAndExhaustPiles) {
+  CombatState s = fight();
+  s.discard_pile.push_back(at_combat_cost(CardId::Bash, 0));
+  s.exhaust_pile.push_back(at_combat_cost(CardId::Bash, 0));
+  CombatEnv env(s);
+  EXPECT_FLOAT_EQ(plane(env, kDiscard, 0, CardId::Bash), 1.0f);
+  EXPECT_FLOAT_EQ(plane(env, kExhaust, 0, CardId::Bash), 1.0f);
+}
+
+// A discount for this turn only is gone once the card reaches a pile
+// (resetAttributes on arrival): the discard shows the printed 2.
+TEST(PileCostPlanes, ATurnOnlyDiscountIsGoneInAPile) {
+  CombatState s = fight();
+  Card free_this_turn{CardId::Bash};
+  set_turn_cost(free_this_turn, 0);
+  Action discard{ActionKind::DiscardCard};
+  discard.carry(free_this_turn);
+  run(s, discard);
+  CombatEnv env(s);
+  EXPECT_FLOAT_EQ(plane(env, kDiscard, 2, CardId::Bash), 1.0f);
+  EXPECT_FLOAT_EQ(plane(env, kDiscard, 0, CardId::Bash), 0.0f);
+}
+
+// A Snecko roll lives in the combat layer, so a rolled copy back in the
+// discard shows its roll (set on the card here, not rolled).
+TEST(PileCostPlanes, ARolledCopyShowsItsRollInThePile) {
+  CombatState s = fight();
+  s.discard_pile.push_back(at_combat_cost(CardId::Strike, 3));
+  s.discard_pile.push_back(Card{CardId::Strike});
+  CombatEnv env(s);
+  EXPECT_FLOAT_EQ(plane(env, kDiscard, 3, CardId::Strike), 1.0f);
+  EXPECT_FLOAT_EQ(plane(env, kDiscard, 1, CardId::Strike), 1.0f);
+}
+
+// X-cost and unplayable cards are in each pile's count plane and in none of
+// its cost planes, as in the hand.
+TEST(PileCostPlanes, XCostAndUnplayableCardsHaveNoCostPlane) {
+  CombatState s = fight();
+  for (std::vector<Card>* pile :
+       {&s.draw_pile, &s.discard_pile, &s.exhaust_pile}) {
+    pile->push_back(Card{CardId::Whirlwind});
+    pile->push_back(Card{CardId::Dazed});
+  }
+  CombatEnv env(s);
+  for (int pile : {kDraw, kDiscard, kExhaust}) {
+    EXPECT_FLOAT_EQ(in_any_cost_plane(env, pile, CardId::Whirlwind), 0.0f);
+    EXPECT_FLOAT_EQ(in_any_cost_plane(env, pile, CardId::Dazed), 0.0f);
+  }
+}
+
+// Corruption in a pile: a Skill there when it was applied shows 0; one made
+// in the discard afterwards shows its printed 2 (§4.1).
+TEST(PileCostPlanes, CorruptionShowsWhereStSWroteIt) {
+  CombatState s = fight();
+  s.draw_pile.push_back(Card{CardId::Shockwave});
+  apply_corruption(s);
+  Action made{ActionKind::AddCardToPile};
+  made.amount = static_cast<int>(GeneratedPile::Discard);
+  made.card = CardId::Shockwave;
+  run(s, made);
+  CombatEnv env(s);
+  EXPECT_FLOAT_EQ(plane(env, kDraw, 0, CardId::Shockwave), 1.0f);
+  EXPECT_FLOAT_EQ(plane(env, kDiscard, 2, CardId::Shockwave), 1.0f);
+}
+
+// The piles keep apart: a copy is counted in its own pile's planes only, and
+// the hand's planes are still where they were (planes 4..8).
+TEST(PileCostPlanes, EachPileHasItsOwnPlanes) {
+  CombatState s = fight();
+  s.current_hand.push_back(Card{CardId::Bash});
+  s.draw_pile.push_back(Card{CardId::Strike});
+  s.discard_pile.push_back(Card{CardId::Defend});
+  s.exhaust_pile.push_back(Card{CardId::Shockwave});
+  CombatEnv env(s);
+  EXPECT_EQ(CombatEnv::cost_plane(kHand, 0), 4);
+  EXPECT_FLOAT_EQ(plane(env, kHand, 2, CardId::Bash), 1.0f);
+  EXPECT_FLOAT_EQ(plane(env, kDraw, 1, CardId::Strike), 1.0f);
+  EXPECT_FLOAT_EQ(plane(env, kDiscard, 1, CardId::Defend), 1.0f);
+  EXPECT_FLOAT_EQ(plane(env, kExhaust, 2, CardId::Shockwave), 1.0f);
+  for (int pile : {kHand, kDraw, kDiscard}) {
+    EXPECT_FLOAT_EQ(in_any_cost_plane(env, pile, CardId::Shockwave), 0.0f);
+  }
+  for (int pile : {kHand, kDiscard, kExhaust}) {
+    EXPECT_FLOAT_EQ(in_any_cost_plane(env, pile, CardId::Strike), 0.0f);
+  }
+}
+
+// The new planes take the pile block's scale, 10.
+TEST(PileCostPlanes, TheNewPlanesAreScaledLikeThePiles) {
+  const auto scale = CombatEnv::obs_scale();
+  const int pile_base = CombatEnv::kTurnObsIndex - CombatEnv::kPileObsSize;
+  for (int pile : {kDraw, kDiscard, kExhaust}) {
+    for (int cost = 0; cost < CombatEnv::kNumCostPlanes; ++cost) {
+      const int first =
+          pile_base + CombatEnv::cost_plane(pile, cost) * kNumCardTypes;
+      EXPECT_FLOAT_EQ(scale[first], 10.0f);
+      EXPECT_FLOAT_EQ(scale[first + kNumCardTypes - 1], 10.0f);
+    }
+  }
 }
 
 }  // namespace

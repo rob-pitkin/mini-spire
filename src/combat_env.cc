@@ -335,19 +335,29 @@ void CombatEnv::write_obs(const CombatState& state, float* o) {
   count_pile(state.draw_pile, 1);
   count_pile(state.discard_pile, 2);
   count_pile(state.exhaust_pile, 3);
-  // The cost planes are not piles: plane 4 + k counts the hand's copies of each
-  // type whose EFFECTIVE cost is k — the number the player reads off that
-  // card, Corruption, Confusion and every cost layer included (§6.28). Read off
-  // the HAND only: a card waiting in the draw pile shows no cost to the player.
+  // The cost planes: for each pile, plane cost_plane(pile, k) counts its
+  // copies of each type whose EFFECTIVE cost is k — the number the player
+  // reads off that card, in the hand or in the pile's screen, every cost layer
+  // included (§6.28). A copy in a pile shows its cost too: StS's pile screens
+  // render each card's getCost(), and entering a pile resets only the turn's
+  // cost, which instance_effective_cost already follows (pile-costs.md §2–3).
   // X-cost and unplayable cards are skipped — their cost never changes, so the
   // card type already carries it.
-  for (const Card& c : state.current_hand) {
-    const CardData& data = CARD_DATABASE.at(c.card_id);
-    if (data.unplayable || data.cost == kXCost) continue;
-    const int cost = instance_effective_cost(state, c);
-    if (cost < 0 || cost > kMaxCardCost) continue;  // unreachable; pinned by test
-    o[kPileBase + (4 + cost) * kStride + static_cast<int>(c.card_id)] += 1.0f;
-  }
+  auto cost_planes = [&](const std::vector<Card>& pile, int pile_index) {
+    for (const Card& c : pile) {
+      const CardData& data = CARD_DATABASE.at(c.card_id);
+      if (data.unplayable || data.cost == kXCost) continue;
+      const int cost = instance_effective_cost(state, c);
+      // Unreachable; pinned by test.
+      if (cost < 0 || cost > kMaxCardCost) continue;
+      o[kPileBase + CombatEnv::cost_plane(pile_index, cost) * kStride +
+        static_cast<int>(c.card_id)] += 1.0f;
+    }
+  };
+  cost_planes(state.current_hand, 0);
+  cost_planes(state.draw_pile, 1);
+  cost_planes(state.discard_pile, 2);
+  cost_planes(state.exhaust_pile, 3);
 
   // --- Turn number ---
   // Pinned to the published constant so a consumer reading CombatEnv's

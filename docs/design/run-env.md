@@ -311,7 +311,7 @@ session 68fe42ba):
 |---|---:|---|
 | player | 53 | 9 base (HP, Max HP, block, energy, energy per turn, three counters, gold) + 44 status (7 debuffs, 37 powers) |
 | enemies | 235 | 5 slots × 47 (3 + 14 status + 7 intent + 23 kind) |
-| piles | 2,430 | 9 planes × 270: hand, draw, discard, exhaust, and 5 hand cost planes |
+| piles | 2,430 | 9 planes × 270: hand, draw, discard, exhaust, and 5 hand cost planes. (2,439 once Burn+ made it 271 types; 6,504 since #29, 24 planes × 271: each pile's 5 cost planes, `pile-costs.md`.) |
 | turn | 1 | |
 | choice | 1,358 | 8 header + 270 option slots × 4 + 270 staged |
 | potions | 34 | 33 counts + the belt's slots |
@@ -365,7 +365,7 @@ That is 3.82× v1.0.0's 1,772. The prefix is 4,391, and `CombatEnv` grows by
 the 280 relic floats. (Bosses step 1 added 8: the Slime Boss's enemy kind,
 5, and block 16, the boss, 3; 6,769 and `LAYOUT_VERSION` 2, `bosses.md` §8.
 Step 2 added 27, all in the prefix: 6,796 and version 3, §9. Step 3 added 17,
-all in the prefix: 6,813 and version 4, §10. The prefix is now 4,437.) (Drafted at 8,047, with the sale tag and O4 at 1,080.)
+all in the prefix: 6,813 and version 4, §10. #29 added 4,065, all in the prefix: the cost planes of the draw, discard and exhaust piles, 10,878 and version 5, `pile-costs.md`. The prefix is now 8,502.) (Drafted at 8,047, with the sale tag and O4 at 1,080.)
 
 Not asked again, because it is already settled:
 
