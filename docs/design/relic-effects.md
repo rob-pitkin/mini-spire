@@ -1543,9 +1543,11 @@ rebuilt to StS's, in two commits: the layers first, Snecko second.
 
 `kNoCostOverride` on either cost layer means "follows the layer below" — an
 unset `turn_cost` is `costForTurn == cost`, an unset `combat_cost` is the
-printed cost. Effective cost, in order: X → Corruption (still a query; a Skill
-costs 0, which is what StS's draw-time `setCostForTurn(-9)` produces) →
-`free_once` → `turn_cost` → `combat_cost` → printed.
+printed cost. Effective cost, in order: X → `free_once` → `turn_cost` →
+`combat_cost` → printed. (Corruption used to sit above `free_once` as a query.
+Since 2026-12-13 it is written into the layers where StS writes it, rows C1–C5
+below, and a Skill played under it spends no energy whatever it shows: #29,
+pile-costs.md §4.1.)
 
 **Every writer, on the layer StS uses:**
 
@@ -1559,6 +1561,9 @@ costs 0, which is what StS's draw-time `setCostForTurn(-9)` produces) →
 | Forethought | `freeToPlayOnce = true` | once |
 | Blood for Blood | `updateCost(-1)` per HP loss, over hand, draw and discard; a copy made mid-combat starts reduced (`makeCopy`) | combat (turn shifted with it) |
 | Confusion (Snecko, commit 2) | `cost = costForTurn = roll` | combat |
+| Corruption, C1: applied | `modifyCostForCombat(-9)` on every Skill in hand, draw, discard and exhaust | combat (turn cleared) |
+| Corruption, C2–C4: a Skill drawn, generated into the hand, or exhumed | `setCostForTurn(-9)` | turn |
+| Corruption, C5: after each draw, discard and exhaust | `modifyCostForCombat(-9)` on each hand Skill whose `costForTurn` is not 0 | combat (turn cleared) |
 
 **A copy of a card in play inherits all three layers (task #32, Rob
 2026-11-25).** StS

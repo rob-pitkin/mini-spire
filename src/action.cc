@@ -287,12 +287,44 @@ Card make_combat_copy(const CombatState& state, CardId id) {
   return made;
 }
 
-void add_card_to_hand(CombatState& state, const Card& card) {
+namespace {
+
+// A Skill whose cost Corruption's writes can reach (pile-costs.md §4.1). Both
+// StS setters they use, modifyCostForCombat and setCostForTurn, leave a
+// negative cost alone, so X-cost and unplayable cards are never touched.
+bool corruption_writes_to(const CombatState& state, const Card& c) {
+  if (get_status(state.character.powers, Power::Corruption) == 0) return false;
+  const CardData& data = CARD_DATABASE.at(c.card_id);
+  return data.type == CardType::Skill && !data.unplayable &&
+         combat_layer_cost(c) >= 0;
+}
+
+// C5, AbstractPlayer.onCardDrawOrDiscard: after a draw, and after each move to
+// the discard or exhaust pile, every Skill in hand whose turn cost is not 0
+// gets modifyCostForCombat(-9), which leaves both layers at 0.
+void corruption_settle_hand(CombatState& state) {
+  for (Card& c : state.current_hand) {
+    if (corruption_writes_to(state, c) && turn_layer_cost(c) != 0) {
+      set_combat_cost(c, 0);
+    }
+  }
+}
+
+}  // namespace
+
+void add_card_to_hand(CombatState& state, Card card,
+                      bool corruption_zeroes_skill) {
   if (static_cast<int>(state.current_hand.size()) >= HAND_SIZE_LIMIT) {
     move_to_discard(state, card);
-  } else {
-    state.current_hand.push_back(card);
+    return;
   }
+  // C3 and C4: ShowCardAndAddToHandEffect and ExhumeAction give a Skill that
+  // lands in the hand setCostForTurn(-9). One a full hand sends to the discard
+  // went through ShowCardAndAddToDiscardEffect instead, which does not.
+  if (corruption_zeroes_skill && corruption_writes_to(state, card)) {
+    set_turn_cost(card, 0);
+  }
+  state.current_hand.push_back(card);
 }
 
 void reshuffle_discard_into_draw(CombatState& state, ActionQueue& q) {
@@ -321,8 +353,20 @@ std::optional<CardId> draw_one(CombatState& state, ActionQueue& q) {
   }
   state.current_hand.push_back(state.draw_pile.back());
   state.draw_pile.pop_back();
-  confuse_drawn_card(state, state.current_hand.back());
+  on_card_drawn(state, state.current_hand.back());
   return state.current_hand.back().card_id;
+}
+
+void on_card_drawn(CombatState& state, Card& card) {
+  // AbstractPlayer.draw(): the powers' onCardDraw in list order. Confusion is
+  // applied before combat, so it is always ahead of Corruption: the roll
+  // lands in the combat layer first, then C2 sets the turn layer to 0 over it.
+  confuse_drawn_card(state, card);
+  if (corruption_writes_to(state, card)) set_turn_cost(card, 0);  // C2
+  // Then onCardDrawOrDiscard (C5). The card just drawn has a turn cost of 0
+  // already, so it keeps its roll in the combat layer, which is what it shows
+  // once it is back in a pile.
+  corruption_settle_hand(state);
 }
 
 void confuse_drawn_card(CombatState& state, Card& card) {
@@ -2332,6 +2376,19 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
         // per-cast 1 HP loss is counted here (Combust + Combust+ = 2 HP, 12
         // dmg).
         if (a.power == Power::Combust) state.character.combust_casts += 1;
+        // C1, ApplyPowerAction's Corruption branch: every Skill in the hand and
+        // the three piles gets modifyCostForCombat(-9), on every application.
+        // A card in flight or waiting in the card queue is in none of the four
+        // groups StS loops over, and is left alone (pile-costs.md §4.1).
+        if (a.power == Power::Corruption) {
+          for (std::vector<Card>* pile :
+               {&state.current_hand, &state.draw_pile, &state.discard_pile,
+                &state.exhaust_pile}) {
+            for (Card& c : *pile) {
+              if (corruption_writes_to(state, c)) set_combat_cost(c, 0);
+            }
+          }
+        }
       } else {
         const bool landed = apply_power(
             state, PowerApplication{a.power, a.amount, Target::Enemy},
@@ -2367,6 +2424,7 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
       break;
     case ActionKind::ExhaustCard: {
       move_to_exhaust(state, a.as_card());
+      corruption_settle_hand(state);  // C5: CardGroup.moveToExhaustPile
       // Sentinel: energy when THIS card is exhausted — by any means, and
       // notably not by being played (playing it discards instead). Corruption,
       // True Grit and Fiend Fire are the usual triggers.
@@ -2385,7 +2443,11 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
       break;
     }
     case ActionKind::DiscardCard:
+      // CardGroup.moveToDiscardPile, which runs C5. A card CREATED in the
+      // discard (AddCardToPile, a full hand's overflow) goes through
+      // discardPile.addToTop instead, which does not.
       move_to_discard(state, a.as_card());
+      corruption_settle_hand(state);
       break;
     case ActionKind::GuardianDefensiveMode: {
       // changeState("Defensive Mode"): Mode Shift removed, 20 block, the
@@ -2545,12 +2607,13 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
       //   with no fallback, so a hand of already-free cards gives it nothing.
       //   Writes setCostForTurn(0).
       //
-      // `costForTurn` here is the turn layer under Corruption (a Skill's is 0
-      // once drawn), not the full effective cost, which would also fold in
-      // free_once. X-cost cards are never eligible: their layers are negative.
+      // `costForTurn` here is the turn layer, which holds Corruption's 0 now
+      // that Corruption writes it (pile-costs.md §4.1), not the full effective
+      // cost, which would also fold in free_once. X-cost cards are never
+      // eligible: their layers are negative.
       const bool madness = a.discount_layer == CostLayer::Combat;
-      const auto cost_for_turn = [&](const Card& c) {
-        return corruption_frees_skill(state, c.card_id) ? 0 : turn_layer_cost(c);
+      const auto cost_for_turn = [](const Card& c) {
+        return turn_layer_cost(c);
       };
       std::vector<int> better, fallback;
       for (int i = 0; i < static_cast<int>(state.current_hand.size()); ++i) {
@@ -2740,7 +2803,8 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
       for (const Card& made : made_cards) {
         switch (a.gen_pile) {
           case GeneratedPile::Hand:
-            add_card_to_hand(state, made);
+            add_card_to_hand(state, made,
+                             /*corruption_zeroes_skill=*/true);  // C3
             break;
           case GeneratedPile::Discard:
             move_to_discard(state, made);
@@ -2827,7 +2891,8 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
           move_to_discard(state, made);
           break;
         case GeneratedPile::Hand:
-          add_card_to_hand(state, made);
+          add_card_to_hand(state, made,
+                           /*corruption_zeroes_skill=*/true);  // C3
           break;
         case GeneratedPile::ShuffleDraw:
           // Wild Strike's Wound, Reckless Charge's Dazed, Mark of Pain's
@@ -3075,14 +3140,16 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
           // Exhume: exhaust -> hand. The exhaust pile only grows otherwise
           // (Rob's invariant), and this is the one sanctioned removal.
           if (take_from_pile(state.exhaust_pile, chosen)) {
-            add_card_to_hand(state, chosen);
+            add_card_to_hand(state, chosen,
+                             /*corruption_zeroes_skill=*/true);  // C4
           }
           break;
         case ChoiceKind::CopyAttackOrPowerInHand:
           // Dual Wield: ADD copies; the original stays in hand. The + adds 2.
           // Copies inherit the instance state (a copied +10 Rampage is +10).
           for (int i = 0; i < a.choice.copies; ++i) {
-            add_card_to_hand(state, chosen);
+            add_card_to_hand(state, chosen,
+                             /*corruption_zeroes_skill=*/true);  // C3
           }
           break;
         case ChoiceKind::ExhaustCardInHand:
@@ -3124,7 +3191,8 @@ void execute(CombatState& state, const Action& a, ActionQueue& q,
           for (int i = 0; i < a.choice.copies; ++i) {
             Card made = chosen;
             if (a.choice.arrives_free) set_turn_cost(made, 0);
-            add_card_to_hand(state, made);
+            add_card_to_hand(state, made,
+                             /*corruption_zeroes_skill=*/true);  // C3
           }
           break;
         case ChoiceKind::DiscardForDraw:

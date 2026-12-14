@@ -167,14 +167,19 @@ void handle_play_card(CombatState& state, CardId card_id, int target,
   // the same value of X as the first").
   int x = 0;
   if (ctx_play.pay_energy) {
-    // The played copy's own cost: Corruption, its layers, Blood for Blood.
+    // The played copy's own cost: its layers, which carry Corruption's 0 and
+    // Blood for Blood's discount.
     const int cost =
         hand_idx >= 0
             ? instance_effective_cost(state, state.current_hand[hand_idx])
             : effective_cost(state, card_id);
     if (cost == kXCost) {
       x = spend_all_energy(state);
-    } else {
+    } else if (!corruption_frees_skill(state, card_id)) {
+      // C6: useCard spends no energy on a Skill under Corruption, whatever it
+      // shows. Whether it may be played at all still asks for the shown cost
+      // (hasEnoughEnergy), which card_action_is_legal does (pile-costs.md
+      // §4.1).
       spend_energy(state, cost);
     }
   } else if (ctx_play.forced_x >= 0) {
@@ -965,9 +970,13 @@ void translate_enemy_move(CombatState& state, const Move& move, int actor_slot,
   }
   // Status cards the move adds to the player's discard (ROB-72), e.g. a slime
   // spit adding Slimed. Resolves with the move (end of this enemy's action).
+  // StS's MakeTempCardInDiscardAction, so an AddCardToPile: a card created
+  // in the discard, not one moved there, which runs no Corruption pass
+  // (pile-costs.md §4.1).
   for (CardId card : move.adds_to_discard) {
     Action a;
-    a.kind = ActionKind::DiscardCard;
+    a.kind = ActionKind::AddCardToPile;
+    a.amount = static_cast<int>(GeneratedPile::Discard);
     a.card = card;
     q.push_back(a);
   }
@@ -1278,7 +1287,7 @@ void draw_opening_hand(CombatState& state, ActionQueue& q) {
   for (auto it = state.draw_pile.begin(); it != state.draw_pile.end();) {
     if (CARD_DATABASE.at(it->card_id).innate || it->bottle != Bottle::None) {
       state.current_hand.push_back(*it);
-      confuse_drawn_card(state, state.current_hand.back());
+      on_card_drawn(state, state.current_hand.back());
       it = state.draw_pile.erase(it);
       ++drawn;
     } else {

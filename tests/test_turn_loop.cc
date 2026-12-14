@@ -2592,11 +2592,22 @@ TEST(TurnLoop, EveryInnateAndBottledCardArrivesPastFive) {
 // read the same query.
 // ============================================================================
 
+// Corruption is no longer a query rule: applying it writes 0 into every
+// Skill's cost (pile-costs.md §4.1, C1), and the mask reads that.
 TEST(TurnLoop, CorruptionMakesSkillsFreeAndExhaustsThem) {
   CombatState s = make_power_test_state();
-  s.character.powers[Power::Corruption] = 1;
-  s.character.energy = 0;  // no energy at all
   s.current_hand.push_back(Card{CardId::Defend});  // normally costs 1
+  {
+    ActionQueue q;
+    ResolutionContext ctx;
+    Action apply{ActionKind::ApplyPower};
+    apply.target = kPlayerSlot;
+    apply.power = Power::Corruption;
+    apply.amount = 1;
+    q.push_back(apply);
+    drain(s, q, ctx);
+  }
+  s.character.energy = 0;  // no energy at all
 
   // The mask must agree that a 0-energy Defend is legal under Corruption — as
   // "Defend at cost 0" (v2-spec.md §6.5); its printed-cost column is not.

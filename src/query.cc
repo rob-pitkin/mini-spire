@@ -54,7 +54,9 @@ namespace {
 // looked free and the cheapest-copy search picked an arbitrary one.
 int fresh_copy_cost(const CombatState& state, CardId card) {
   const CardData& data = CARD_DATABASE.at(card);
-  if (corruption_frees_skill(state, card)) return 0;
+  // No Corruption here: StS writes Corruption's 0 into a copy's layers, at
+  // its application and when the copy reaches the hand (pile-costs.md §4.1),
+  // so a copy with no instance state shows its printed cost.
   // Blood for Blood: a copy made now starts reduced by every HP-loss event so
   // far (decompiled makeCopy, `updateCost(-damagedThisCombat)`).
   if (data.cost_drops_per_hp_loss) {
@@ -69,11 +71,11 @@ int fresh_copy_cost(const CombatState& state, CardId card) {
 int instance_effective_cost(const CombatState& state, const Card& card) {
   const CardData& data = CARD_DATABASE.at(card.card_id);
   if (data.cost == kXCost) return kXCost;  // "spend all" — not a number
-  // Corruption first: a Skill costs 0 whatever its layers say, which is what
-  // StS's setCostForTurn(-9) on draw produces (§6.27).
-  if (corruption_frees_skill(state, card.card_id)) return 0;
-  // Then the copy's own layers, which are what the player reads off THAT card
-  // (colorless-effects.md D2). They never consult other copies.
+  // The copy's own layers, which are what the player reads off THAT card
+  // (colorless-effects.md D2). They never consult other copies. Corruption is
+  // in them: StS writes its 0 where it does (pile-costs.md §4.1), so a Skill
+  // in a pile can show a cost under Corruption, as it does in StS. Paying is
+  // a separate rule (C6, handle_play_card).
   if (card.free_once) return 0;
   return turn_layer_cost(card);
 }

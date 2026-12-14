@@ -78,7 +78,7 @@ Four distinct categories — they need different mechanisms and must not be conf
 
 | Modifier | Cards |
 |---|---|
-| Effective card cost | Corruption (Skills cost 0), Blood for Blood (cost − HP-loss count) |
+| Effective card cost | Corruption (Skills cost 0), Blood for Blood (cost − HP-loss count). Both have since become layer writes: Blood for Blood per copy (relic-effects.md §6.28), Corruption where StS writes it (pile-costs.md §4.1) |
 | Block reset rule | Barricade (block persists), Calipers-like future relics |
 | Draw legality | Battle Trance (no more draws this turn) |
 | Damage formula | Heavy Blade (Strength ×3/×5), Perfected Strike (+2 per "Strike"), Body Slam (= block) |

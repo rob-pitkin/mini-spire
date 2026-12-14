@@ -40,17 +40,14 @@ using namespace minispire;
 namespace {
 
 // One copy's cost, re-derived from its fields rather than asked of the query
-// layer, which is the whole point of this oracle: X-cost stays X; Corruption
-// sits above every layer; then free_once, the turn cost, the combat cost, the
-// printed cost (relic-effects.md §6.27).
-int oracle_copy_cost(const CombatState& state, const Card& c) {
+// layer, which is the whole point of this oracle: X-cost stays X; then
+// free_once, the turn cost, the combat cost, the printed cost (relic-effects.md
+// §6.27). No Corruption: StS writes its 0 into the layers, and hasEnoughEnergy
+// reads only costForTurn (pile-costs.md §4.1), so a power injected below with
+// no writes behind it must not change the mask.
+int oracle_copy_cost(const CombatState& /*state*/, const Card& c) {
   const CardData& data = CARD_DATABASE.at(c.card_id);
   if (data.cost == kXCost) return kXCost;
-  auto cp = state.character.powers.find(Power::Corruption);
-  if (data.type == CardType::Skill && cp != state.character.powers.end() &&
-      cp->second > 0) {
-    return 0;
-  }
   return c.free_once                       ? 0
          : c.turn_cost != kNoCostOverride   ? c.turn_cost
          : c.combat_cost != kNoCostOverride ? c.combat_cost
@@ -282,7 +279,8 @@ TEST(MaskOracle, EngineMaskMatchesAnIndependentDerivation) {
                 s.potions.end()) {
           ++saw_boss_smoke;
         }
-        // Query-layer state: Corruption, Barricade.
+        // Powers the mask must not read: Corruption (its costs are layer
+        // writes now, pile-costs.md §4.1) and Barricade.
         if (rng() % 9 == 0) s.character.powers[Power::Corruption] = 1;
         if (rng() % 9 == 0) s.character.powers[Power::Barricade] = 1;
         // The cards-played caps and Blue Candle (curse-effects.md §3.3, §3.6):

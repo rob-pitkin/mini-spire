@@ -249,7 +249,14 @@ void move_to_discard(CombatState& state, Card card);
 // Add a card to the hand, overflowing to the DISCARD pile if the hand is full
 // (StS: "if a copy surpasses the hand size limit, it goes to the discard
 // pile"). Used by Dual Wield, Exhume, and Infernal Blade.
-void add_card_to_hand(CombatState& state, const Card& card);
+//
+// `corruption_zeroes_skill` is for a card GENERATED into the hand
+// (ShowCardAndAddToHandEffect) and an exhumed one (ExhumeAction): under
+// Corruption a Skill that lands in the hand costs 0 this turn. A card moved in
+// from a pile (Violence, Secret Technique) gets no such write
+// (pile-costs.md §4.1, C3 and C4).
+void add_card_to_hand(CombatState& state, Card card,
+                      bool corruption_zeroes_skill = false);
 
 // A card made mid-combat — StS's makeCopy. Identical to `Card{id}` except for
 // Blood for Blood, which starts reduced by this combat's HP-loss events.
@@ -267,9 +274,15 @@ std::optional<CardId> draw_one(CombatState& state, ActionQueue& q);
 // Snecko Eye's Confusion, on one card that was just DRAWN (ConfusionPower
 // .onCardDraw): a random 0-3 from card_rng becomes its cost for the rest of the
 // combat, and a freeToPlayOnce is lost. X-cost and unplayable cards are left
-// alone. No-op without the debuff. Called by draw_one and the opening hand —
-// the two places a card is drawn rather than moved into the hand.
+// alone. No-op without the debuff. Called by on_card_drawn.
 void confuse_drawn_card(CombatState& state, Card& card);
+
+// Everything StS's AbstractPlayer.draw() does to a card just drawn into the
+// hand: Confusion's roll, then Corruption's turn cost of 0 for a Skill (C2),
+// then onCardDrawOrDiscard's Corruption pass over the hand (C5;
+// pile-costs.md §4.1). Called by draw_one and the opening hand, the two places
+// a card is drawn rather than moved into the hand.
+void on_card_drawn(CombatState& state, Card& card);
 
 // Apply one debuff/power application to its target ('enemy_target' = decoded
 // enemy slot; ignored for Target::Character). Artifact negates a whole debuff

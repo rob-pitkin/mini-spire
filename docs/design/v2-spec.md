@@ -1842,8 +1842,8 @@ either. Prior art for this shape, chiefly Mahjong environments giving red fives
 their own tile ids: [`../research/rl-action-representation.md`](../research/rl-action-representation.md).
 
 **The cost column** of a copy is its effective cost (`instance_effective_cost`:
-Corruption, then `free_once`, the turn layer, the combat layer, the printed
-cost), from 0 to `kMaxCardCost` (4). **X-cost and unplayable cards use column
+`free_once`, then the turn layer, the combat layer, the printed cost; Corruption
+writes its 0 into the layers, pile-costs.md §4.1), from 0 to `kMaxCardCost` (4). **X-cost and unplayable cards use column
 0.** Their cost never differs between copies, so the column carries nothing, and
 a fixed column keeps one action per card.
 

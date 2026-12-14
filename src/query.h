@@ -58,7 +58,9 @@ int potion_potency(const CombatState& state, PotionId id);
 // mask checks that. Fairy in a Bottle is never drinkable.
 bool potion_can_be_drunk(const CombatState& state, PotionId id);
 
-// Corruption: a Skill costs 0 while it is up. Above every cost layer.
+// Corruption: a Skill played while it is up spends no energy, whatever its
+// cost shows (AbstractPlayer.useCard; pile-costs.md §4.1, C6). Not a cost:
+// the 0 a Skill shows is written into its layers.
 bool corruption_frees_skill(const CombatState& state, CardId card);
 
 // How many cards a turn's draw deals, the opening hand included: StS's
