@@ -405,9 +405,19 @@ void CombatEnv::write_obs(const CombatState& state, float* o) {
     // Staged picks (S6, #33): the cards a human sees as already selected. A
     // hand pick has left the hand plane; a discard pick (Liquid Memories) is
     // still counted in the discard plane, because it is still in the pile.
-    const int staged = slots + kNumOptionSlots * kChoiceSlotStride;
+    const int staged = kChoiceBase + kChoiceStagedOffset;
     for (int i = 0; i < pc.picks_made; ++i) {
       o[staged + static_cast<int>(pc.staged[i].card_id)] += 1.0f;
+    }
+    // The cards waiting in the card queue (queued-cards.md, #43). The queue
+    // holds cards at a decision point only while a choice is open, so like the
+    // rest of the block this is zero otherwise. End-of-turn autoplays are
+    // skipped: they wait in the hand, and the hand plane counts them.
+    const int queued = kChoiceBase + kChoiceQueuedOffset;
+    for (int i = 0; i < state.card_queue.size(); ++i) {
+      const QueuedPlay& p = state.card_queue.at(i);
+      if (p.end_of_turn) continue;
+      o[queued + static_cast<int>(p.instance.card_id)] += 1.0f;
     }
   }
 
@@ -478,7 +488,7 @@ std::array<float, CombatEnv::kObsSize> CombatEnv::obs_scale() {
   // --- piles and the hand's cost planes: counts ---
   set(kPlayerObsSize + kMaxEnemies * kEnemyObsStride, kPileObsSize, 10.0f);
   s[kTurnObsIndex] = 20.0f;
-  // --- the choice block: header, option slots, staged counts ---
+  // --- the choice block: header, option slots, staged and queued counts ---
   const int choice = kTurnObsIndex + 1;
   s[choice + 1] = static_cast<float>(kChoiceKindScale);
   s[choice + 2] = 5.0f;  // source pile, 0..5
@@ -491,8 +501,9 @@ std::array<float, CombatEnv::kObsSize> CombatEnv::obs_scale() {
     s[slot + 2] = 50.0f;                              // damage
     s[slot + 3] = static_cast<float>(kMaxCardCost);   // cost column
   }
-  set(choice + kChoiceHeaderSize + kNumOptionSlots * kChoiceSlotStride,
-      kChoiceStagedSize, 5.0f);
+  set(choice + kChoiceStagedOffset, kChoiceStagedSize, 5.0f);
+  // Distilled Chaos under Sacred Bark can queue 6 of one type: 1.2.
+  set(choice + kChoiceQueuedOffset, kChoiceQueuedSize, 5.0f);
   // --- the belt: counts, then its slots ---
   set(kPotionObsIndex, kPotionObsSize, 5.0f);
   // --- relics: held (flags), then each icon's number ---
@@ -563,6 +574,10 @@ ChoiceView CombatEnv::choice_view() const {
   out.pool = pc.pool;
   out.staged.reserve(pc.picks_made);
   for (int i = 0; i < pc.picks_made; ++i) out.staged.push_back(pc.staged[i].card_id);
+  for (int i = 0; i < state_.card_queue.size(); ++i) {
+    const QueuedPlay& p = state_.card_queue.at(i);
+    if (!p.end_of_turn) out.queued.push_back(p.instance.card_id);
+  }
   out.options.reserve(pc.num_options);
   out.option_damage.reserve(pc.num_options);
   out.option_costs.reserve(pc.num_options);

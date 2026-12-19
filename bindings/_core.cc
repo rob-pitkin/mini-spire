@@ -475,6 +475,7 @@ PYBIND11_MODULE(_core, m) {
       .def_readonly("arrives_free", &ChoiceView::arrives_free)
       .def_readonly("picks_left", &ChoiceView::picks_left)
       .def_readonly("staged", &ChoiceView::staged)
+      .def_readonly("queued", &ChoiceView::queued)
       .def_readonly("pool", &ChoiceView::pool)
       .def_readonly("options", &ChoiceView::options)
       .def_readonly("option_damage", &ChoiceView::option_damage)
@@ -778,6 +779,7 @@ PYBIND11_MODULE(_core, m) {
       .def_readonly_static("CHOICE_HEADER_SIZE", &CombatEnv::kChoiceHeaderSize)
       .def_readonly_static("CHOICE_SLOT_STRIDE", &CombatEnv::kChoiceSlotStride)
       .def_readonly_static("CHOICE_STAGED_SIZE", &CombatEnv::kChoiceStagedSize)
+      .def_readonly_static("CHOICE_QUEUED_SIZE", &CombatEnv::kChoiceQueuedSize)
       .def_readonly_static("CHOICE_OBS_SIZE", &CombatEnv::kChoiceObsSize)
       .def_readonly_static("NUM_GENERATION_POOLS", &kNumGenerationPools)
       // The potion block (potion-effects.md §3.2): a count per PotionId, then

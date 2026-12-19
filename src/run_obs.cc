@@ -51,7 +51,7 @@ RunScreenKind grid_kind(const PendingDeckChoice& choice) {
 // deck grid over a card reward, as the action mask has them (run-env.md §2.2).
 void write_card_screen(const RunState& run, float* o) {
   float* slots = o + CombatEnv::kChoiceHeaderSize;
-  float* staged = slots + kNumOptionSlots * CombatEnv::kChoiceSlotStride;
+  float* staged = o + CombatEnv::kChoiceStagedOffset;
   if (run.has_pending_deck_choice()) {
     const PendingDeckChoice& choice = run.pending_deck_choices.front();
     o[0] = 1.0f;

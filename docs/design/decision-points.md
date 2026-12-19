@@ -228,6 +228,10 @@ slots (kNumOptionSlots × kChoiceSlotStride = 4 floats)
 staged (kChoiceStagedSize = kNumCardTypes floats)
   count of each card type staged in an open multi-select
 
+queued (kChoiceQueuedSize = kNumCardTypes floats, added 2026-12-19)
+  count of each card type waiting in the card queue, end-of-turn
+  autoplays excepted (queued-cards.md)
+
 obs: 523 → 523 + 5 + 306 = 834   [102-card pool, 3-float slots; read kObsSize for current]
 ```
 
@@ -240,6 +244,17 @@ obs: 523 → 523 + 5 + 306 = 834   [102-card pool, 3-float slots; read kObsSize 
 > discard plane and appears in the staged plane too, as StS's grid screen shows
 > it (potion-effects.md §3.3). Both sit inside the choice block, so the potion
 > block after it moved; it is addressed through `kPotionObsIndex`.
+
+> **The queued plane (Rob, 2026-12-19; queued-cards.md, #43).** The agent
+> decides with cards waiting in the card queue only while a choice is open: a
+> Double Tap or Duplication replay waits behind its original's own choice, and
+> cards Havoc, Mayhem or Distilled Chaos took wait behind the first one's. They
+> are in no pile, so no pile plane counted them. StS draws a waiting replay
+> dimmed under the menu; a taken card is drawn only as it leaves the draw pile,
+> a moment no decision point falls in. The plane counts both, and skips
+> end-of-turn autoplays, which wait in the hand. It sits after the staged
+> plane, the other plane of cards in no pile, so the potion and relic blocks
+> moved again.
 
 > **Slot stride 3 → 4 (Rob, 2026-10-04).** Card selection is indexed by
 > (`CardId`, cost) since `v2-spec.md` §6.5, so two options can share a

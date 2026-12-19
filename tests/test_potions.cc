@@ -1332,8 +1332,7 @@ TEST(PotionObservation, AStandaloneFightHasThreeSlots) {
 
 // The choice block's offsets, from the published constants.
 constexpr int kChoiceBase = CombatEnv::kTurnObsIndex + 1;
-constexpr int kStagedBase = kChoiceBase + CombatEnv::kChoiceHeaderSize +
-                            kNumOptionSlots * CombatEnv::kChoiceSlotStride;
+constexpr int kStagedBase = kChoiceBase + CombatEnv::kChoiceStagedOffset;
 constexpr int kPileBase =
     CombatEnv::kPlayerObsSize + kMaxEnemies * CombatEnv::kEnemyObsStride;
 

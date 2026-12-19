@@ -64,6 +64,9 @@ struct ChoiceView {
   bool arrives_free = false;
   int picks_left = 0;
   std::vector<CardId> staged;
+  // The cards waiting in the card queue behind this menu, front first, except
+  // end-of-turn autoplays, which are still in the hand (queued-cards.md §8).
+  std::vector<CardId> queued;
   GenerationPool pool = GenerationPool::None;
   std::vector<CardId> options;
   // Per-option effective damage, parallel to `options`. Lets the TUI show two
@@ -161,11 +164,13 @@ class CombatEnv {
   }
 
   // Choice block (Stage 4c; docs/design/decision-points.md §5.2). An 8-float
-  // header, one 4-float descriptor per option slot, then the staged picks.
+  // header, one 4-float descriptor per option slot, the staged picks, then the
+  // cards waiting in the card queue.
   //   header: pending, kind, source_pile, source_card, is_optional,
   //           copies, arrives_free, picks_left
   //   slot:   occupied, card id, instance damage, cost column
   //   staged: count of each card type staged in an open multi-select
+  //   queued: count of each card type waiting in the card queue
   // The cost column is the one the option's CardSelect action names (v2-spec.md
   // §6.5). Without it a pile choice — Exhume, Headbutt — offers actions whose
   // costs the agent cannot see: the mask is not an observation.
@@ -176,12 +181,23 @@ class CombatEnv {
   // no source card, and Sacred Bark is not observed in combat, so nothing else
   // carries them. is_optional means "may stop now", so with picks_left it also
   // says how many picks are still required.
+  //
+  // The queued plane (queued-cards.md, #43): the agent decides with cards
+  // waiting only while a choice is open, so the plane sits in this block. It
+  // counts replays (Double Tap, Duplication), which StS draws dimmed under the
+  // menu, and cards taken off the draw pile (Havoc, Mayhem, Distilled Chaos),
+  // which a human saw taken and no decision point shows. End-of-turn
+  // autoplays are left out: they are still in the hand plane.
   static constexpr int kChoiceHeaderSize = 8;
   static constexpr int kChoiceSlotStride = 4;
   static constexpr int kChoiceStagedSize = kNumCardTypes;
-  static constexpr int kChoiceObsSize = kChoiceHeaderSize +
-                                        kNumOptionSlots * kChoiceSlotStride +
-                                        kChoiceStagedSize;
+  static constexpr int kChoiceQueuedSize = kNumCardTypes;
+  // Where the two planes start, from the start of the choice block.
+  static constexpr int kChoiceStagedOffset =
+      kChoiceHeaderSize + kNumOptionSlots * kChoiceSlotStride;
+  static constexpr int kChoiceQueuedOffset =
+      kChoiceStagedOffset + kChoiceStagedSize;
+  static constexpr int kChoiceObsSize = kChoiceQueuedOffset + kChoiceQueuedSize;
 
   // Index of the turn-number float. Exposed because it is NOT kObsSize - 1:
   // the choice block sits after it. The TUI computed it that way and spent

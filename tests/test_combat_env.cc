@@ -202,12 +202,13 @@ TEST(CombatEnv, ObsBufferIsKObsSize) {
                        CombatEnv::kPileObsSize + 1 + CombatEnv::kChoiceObsSize +
                        CombatEnv::kPotionObsSize + CombatEnv::kRelicObsSize;
   EXPECT_EQ(env.obs().size(), static_cast<std::size_t>(expected));
-  // 8,502 since the draw, discard and exhaust piles' cost planes (#29,
+  // 8,773 since the choice block's queued plane (#43, queued-cards.md);
+  // 8,502 with the draw, discard and exhaust piles' cost planes (#29,
   // pile-costs.md); 4,437 with the Guardian's enemy kind and its two powers;
   // 4,420 with Hexaghost, the intent's hit count and Burn+; 4,396 with the
   // Slime Boss's enemy kind (bosses.md §5); 4,391 with the relic blocks
   // (run-env.md §4), 4,111 before them.
-  EXPECT_EQ(CombatEnv::kObsSize, 8502);
+  EXPECT_EQ(CombatEnv::kObsSize, 8773);
 }
 
 TEST(CombatEnv, ActionMaskIsKNumActions) {

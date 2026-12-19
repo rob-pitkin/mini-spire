@@ -138,11 +138,12 @@ static_assert(CombatEnv::kChoiceKindScale == kNumChoiceKinds + kNumRunScreenKind
 // 3: Hexaghost's enemy kind, the intent's hit count and Burn+ (step 2).
 // 4: the Guardian's enemy kind, and Mode Shift and Sharp Hide (step 3).
 // 5: cost planes for the draw, discard and exhaust piles (pile-costs.md, #29).
-inline constexpr int kLayoutVersion = 5;
+// 6: the choice block's queued plane (queued-cards.md, #43).
+inline constexpr int kLayoutVersion = 6;
 
-static_assert(RunObs::kPrefixSize == 8502, "the prefix is CombatEnv's 8,502");
-static_assert(RunObs::kSize == 10878,
-              "the run observation is 10,878 floats (pile-costs.md). If this "
+static_assert(RunObs::kPrefixSize == 8773, "the prefix is CombatEnv's 8,773");
+static_assert(RunObs::kSize == 11149,
+              "the run observation is 11,149 floats (queued-cards.md). If this "
               "fires, a block changed size: update the design's table too.");
 
 }  // namespace minispire

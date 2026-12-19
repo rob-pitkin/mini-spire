@@ -92,6 +92,7 @@ if(MINISPIRE_BUILD_TESTS AND NOT SKBUILD)
     tests/test_bosses.cc
     tests/test_post_win.cc
     tests/test_pile_costs.cc
+    tests/test_queued_cards.cc
     tests/test_path_choice.cc
     tests/test_rest_site.cc
     tests/test_relic_potion.cc

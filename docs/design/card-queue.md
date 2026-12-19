@@ -107,7 +107,8 @@ its pile move. Every card is resolved this way, never inline.
 **Choices.** A queued card can open a choice (Havoc playing Armaments). The
 resolution pauses as today; the rest of the queue stays on `CombatState` and is
 played after the answer. This is the one case where the agent acts while cards
-are queued (§4 Q1).
+are queued (§4 Q1). The choice block's `queued` plane counts them
+(`queued-cards.md`).
 
 **Mayhem.** Its start-of-turn hook queues one `MayhemRoll` per stack. When that
 runs, it rolls the target and queues the take at the back. To put the take
@@ -207,7 +208,7 @@ the taken card spending its energy, and a taken card's replay at X = 0.
 
 | # | ruling |
 |---|---|
-| Q1 | Accept for now: queued cards in limbo are not observed during a choice. Logged as an observation-gap task, to review with #9. |
+| Q1 | Accept for now: queued cards in limbo are not observed during a choice. Logged as an observation-gap task, to review with #9. Superseded 2026-12-19 by `queued-cards.md` (#43): the choice block's `queued` plane. |
 | Q2 | Match StS: turn-start relic hooks fire before power hooks. |
 | Q3 | The behaviour changes to Double Tap, Havoc and Mayhem are wanted. |
 | Q4 | X stays 0 for autoplayed X-cost cards until #42. Superseded by §3.2: X is the energy when the card is taken. |
@@ -223,6 +224,17 @@ human sees them waiting on screen. Options:
 
 Recommend (b) for now. The case is narrow, and the v2 observation (#9) is due a
 review anyway.
+
+> ⚠️ **Two premises above were wrong; fixed 2026-12-19 (#43,
+> `queued-cards.md`).** Only a replay is on screen while it waits: Double Tap
+> and Duplication put the copy in `limbo`, which `renderHand` draws every
+> frame, dimmed under a choice menu. A card Havoc, Mayhem or Distilled Chaos
+> takes leaves `limbo` (`UnlimboAction`) before it is queued, and nothing
+> draws it until it plays. The case is not narrow either: a replay is queued
+> before its original's own choice opens, so Double Tap with Headbutt, or
+> Duplication with any of the 24 card types that open a choice, is enough.
+> Rob ruled option (a) on 2026-12-19, counting both kinds of waiting card
+> except end-of-turn autoplays: the choice block's `queued` plane, 271 floats.
 
 **Q2. Turn-start order.** StS runs the relics' `atTurnStart` before the powers'
 `atStartOfTurn` (`GameActionManager` 331 then 334). The engine runs powers

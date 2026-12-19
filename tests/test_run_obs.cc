@@ -51,7 +51,7 @@ TEST(RunObs, TheLayoutIsTheCombatPrefixThenTheRunBlocks) {
                        kNumCardTypes + kNumRelics + kNumPotions + kNumPotions +
                        kNumNeowBonuses + kNumNeowDrawbacks + 3 + kNumBosses;
   EXPECT_EQ(RunObs::kSize, RunObs::kPrefixSize + run_only);
-  EXPECT_EQ(RunObs::kSize, 10878);
+  EXPECT_EQ(RunObs::kSize, 11149);
 }
 
 // ------------------------------------------------------------------ prefix
@@ -181,8 +181,7 @@ TEST(RunObs, AMultiPickGridShowsItsStagedCards) {
   const float* h = o.data() + RunObs::kChoiceIndex;
   EXPECT_EQ(h[1], run_kind(RunScreenKind::Transform)) << "Neow's do not upgrade";
   EXPECT_EQ(h[7], 1.0f);
-  const float* staged = h + CombatEnv::kChoiceHeaderSize +
-                        kNumOptionSlots * CombatEnv::kChoiceSlotStride;
+  const float* staged = h + CombatEnv::kChoiceStagedOffset;
   EXPECT_EQ(staged[static_cast<int>(CardId::Strike)], 1.0f);
 }
 

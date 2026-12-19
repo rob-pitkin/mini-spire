@@ -99,6 +99,12 @@ All six are information StS displays to the player. #1–2 are per-instance; #3
 is per-type, turn-scoped; #4–6 are single scalars. The fix families differ, so
 options are organized by family below.
 
+> (#43, 2026-12-19: a later gap, the cards waiting in the card queue while a
+> choice is open. They are in no pile, so no pile plane counted them. A replay
+> is drawn dimmed under the menu, and a card Havoc, Mayhem or Distilled Chaos
+> took was drawn as it was taken, a moment no decision point falls in. The
+> choice block's `queued` plane counts both. `queued-cards.md`.)
+
 Everything else checks out: pile counts, all 26 powers/debuffs with stacks,
 live enemy intent (`intent_attack_dmg` recomputed from current Strength — the
 standard ROB-85 note 25 established), the choice block's per-option instance

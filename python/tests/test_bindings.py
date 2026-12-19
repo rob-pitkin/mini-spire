@@ -120,8 +120,11 @@ def test_obs_size_matches_its_component_blocks():
     assert [env_cls.cost_plane(p, 0) for p in range(4)] == [4, 9, 14, 19]
     # An 8-float header (potion-effects.md §3.3), then per option slot:
     # occupied, card id, damage, cost column (v2-spec.md §6.5), then a count of
-    # staged picks per card type.
-    choice = 8 + env_cls.NUM_CARD_TYPES * 4 + env_cls.NUM_CARD_TYPES
+    # staged picks per card type, then of the cards waiting in the card queue
+    # (queued-cards.md, #43).
+    choice = 8 + env_cls.NUM_CARD_TYPES * 4 + 2 * env_cls.NUM_CARD_TYPES
+    assert env_cls.CHOICE_STAGED_SIZE == env_cls.NUM_CARD_TYPES
+    assert env_cls.CHOICE_QUEUED_SIZE == env_cls.NUM_CARD_TYPES
     assert env_cls.CHOICE_OBS_SIZE == choice
     # A count per potion, then the belt's slot capacity
     # (docs/design/potion-effects.md §3.2).
