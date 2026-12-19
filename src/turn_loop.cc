@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstring>
 #include <vector>
 
 #include "action.h"
@@ -1557,12 +1558,15 @@ bool potion_use_is_legal(const CombatState& state, PotionId p, int target) {
 
 }  // namespace
 
-std::vector<bool> valid_actions(const CombatState& state) {
+void write_valid_actions(const CombatState& state, uint8_t* out) {
   const int num_card_ids = static_cast<int>(CARD_DATABASE.size());
-  std::vector<bool> mask(kTotalActions, false);
+  // Every byte, every call: the env's buffer outlives the call, so a byte left
+  // from the last state would be a legal-looking action that is not
+  // (mask-buffer.md §2).
+  std::memset(out, 0, kTotalActions);
 
   if (state.outcome != Outcome::InProgress) {
-    return mask;  // all false
+    return;  // all illegal
   }
 
   // Choice mode: the combat block is entirely illegal, and the legal actions
@@ -1579,12 +1583,12 @@ std::vector<bool> valid_actions(const CombatState& state) {
   if (state.pending_choice.active()) {
     const PendingChoice& pc = state.pending_choice;
     for (int i = 0; i < pc.num_options; ++i) {
-      mask[encode_action(ActionBlock::CardSelect,
-                         static_cast<int>(pc.options[i].card_id), 0,
-                         cost_column(state, pc.options[i]))] = true;
+      out[encode_action(ActionBlock::CardSelect,
+                        static_cast<int>(pc.options[i].card_id), 0,
+                        cost_column(state, pc.options[i]))] = 1;
     }
-    if (pc.is_optional) mask[encode_action(ActionBlock::Decline)] = true;
-    return mask;
+    if (pc.is_optional) out[encode_action(ActionBlock::Decline)] = 1;
+    return;
   }
 
   // Walk the HAND, not the whole action space: a card not in hand is illegal in
@@ -1600,9 +1604,12 @@ std::vector<bool> valid_actions(const CombatState& state) {
     for (int target = 0; target < kMaxEnemies; ++target) {
       const int action =
           encode_action(ActionBlock::Combat, card_idx, target, column);
-      if (mask[action]) continue;  // same (card, column) seen, already decided
-      mask[action] = card_action_is_legal(
-          state, DecodedAction{ActionBlock::Combat, card_idx, target, column});
+      if (out[action]) continue;  // same (card, column) seen, already decided
+      out[action] =
+          card_action_is_legal(state, DecodedAction{ActionBlock::Combat,
+                                                    card_idx, target, column})
+              ? 1
+              : 0;
     }
   }
 
@@ -1611,18 +1618,25 @@ std::vector<bool> valid_actions(const CombatState& state) {
   // always be discarded; it can be drunk when potion_use_is_legal says so.
   for (PotionId p : state.potions) {
     const int id = static_cast<int>(p);
-    mask[encode_action(ActionBlock::PotionDiscard, id)] = true;
+    out[encode_action(ActionBlock::PotionDiscard, id)] = 1;
     for (int target = 0; target < kMaxEnemies; ++target) {
       if (potion_use_is_legal(state, p, target)) {
-        mask[encode_action(ActionBlock::PotionUse, id, target)] = true;
+        out[encode_action(ActionBlock::PotionUse, id, target)] = 1;
       }
     }
   }
 
   // End turn is always legal while in progress. Encoded, never computed as
   // `size - 1` — the last index is the decline action, not end-turn.
-  mask[encode_action(ActionBlock::EndTurn)] = true;
-  return mask;
+  out[encode_action(ActionBlock::EndTurn)] = 1;
+}
+
+std::vector<bool> valid_actions(const CombatState& state) {
+  // Zero-initialised, so this wrapper is right even if the writer's own fill
+  // were lost: the tests that write into a dirty buffer are what catch that.
+  std::array<uint8_t, kTotalActions> bytes{};
+  write_valid_actions(state, bytes.data());
+  return std::vector<bool>(bytes.begin(), bytes.end());
 }
 
 namespace {

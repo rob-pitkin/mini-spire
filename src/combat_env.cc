@@ -522,12 +522,12 @@ void CombatEnv::write_relic_obs(const std::vector<HeldRelic>& relics,
 }
 
 void CombatEnv::compute_mask() {
-  std::vector<bool> v = valid_actions(state_);
-  // Mirror size guarantee — valid_actions returns num_card_ids + 1.
-  // mask_buffer_ was sized to kNumActions in the constructor.
-  for (int i = 0; i < kNumActions; ++i) {
-    mask_buffer_[i] = (i < static_cast<int>(v.size()) && v[i]) ? 1 : 0;
-  }
+  // Straight into the buffer Python sees (mask-buffer.md, #15). The copy from
+  // a vector<bool> this replaced was 5.0 µs of a 6.9 µs step at 8,691
+  // actions. mask_buffer_ was sized to kNumActions in the constructor.
+  static_assert(kNumActions == kTotalActions,
+                "write_valid_actions writes kTotalActions bytes");
+  write_valid_actions(state_, mask_buffer_.data());
 }
 
 StatePiles CombatEnv::state_piles() const {

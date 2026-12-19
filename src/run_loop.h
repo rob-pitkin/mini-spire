@@ -23,7 +23,12 @@ namespace minispire {
 // The legal action indices, ascending. Empty once the run is over.
 std::vector<int> run_legal_actions(const RunState& run);
 
-// Validity mask over the full action space, kTotalActions wide.
+// Validity mask over the full action space, written into
+// out[0, kTotalActions): 1 legal, 0 illegal, every byte set (mask-buffer.md,
+// #15). RunEnv's step path.
+void write_run_valid_actions(const RunState& run, uint8_t* out);
+// The same mask as a vector<bool>, for callers off the step path. A wrapper
+// over write_run_valid_actions.
 std::vector<bool> run_valid_actions(const RunState& run);
 
 // Applies `action` if it is legal: true if it was applied, false (and nothing

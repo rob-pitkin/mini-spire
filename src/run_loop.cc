@@ -1,7 +1,9 @@
 #include "run_loop.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
+#include <cstring>
 
 #include "event.h"
 #include "neow.h"
@@ -289,11 +291,19 @@ std::vector<int> run_legal_actions(const RunState& run) {
   return out;
 }
 
+void write_run_valid_actions(const RunState& run, uint8_t* out) {
+  if (top_screen(run) == Screen::Combat) {
+    write_valid_actions(run.combat, out);
+    return;
+  }
+  std::memset(out, 0, kTotalActions);
+  for (int a : run_legal_actions(run)) out[a] = 1;
+}
+
 std::vector<bool> run_valid_actions(const RunState& run) {
-  if (top_screen(run) == Screen::Combat) return valid_actions(run.combat);
-  std::vector<bool> mask(kTotalActions, false);
-  for (int a : run_legal_actions(run)) mask[a] = true;
-  return mask;
+  std::array<uint8_t, kTotalActions> bytes{};
+  write_run_valid_actions(run, bytes.data());
+  return std::vector<bool>(bytes.begin(), bytes.end());
 }
 
 bool run_apply_action(RunState& run, int action) {

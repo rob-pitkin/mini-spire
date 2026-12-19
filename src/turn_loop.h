@@ -320,6 +320,13 @@ DecodedAction decode_action(int action);
 // at its own cost, AND — if the card targets an enemy — that target slot holds
 // a living enemy; if it does not target an enemy (Defend), only the canonical
 // target slot 0 is legal. End-turn is always legal while in progress.
+//
+// Writes the mask into out[0, kTotalActions): 1 legal, 0 illegal, every byte
+// set (mask-buffer.md, #15). The env's step path: CombatEnv and RunEnv write
+// straight into the byte buffers Python sees, with no copy.
+void write_valid_actions(const CombatState& state, uint8_t* out);
+// The same mask as a vector<bool>, for callers off the step path (tests, the
+// mask oracle, run_legal_actions). A wrapper over write_valid_actions.
 std::vector<bool> valid_actions(const CombatState& state);
 
 // How a card came to be played. A normal play pays energy and leaves the hand;

@@ -81,8 +81,10 @@ void RunEnv::refresh_buffers() {
     std::fill(mask_buffer_.begin(), mask_buffer_.end(), 0);
     return;
   }
-  const std::vector<bool> legal = run_valid_actions(state_);
-  for (int i = 0; i < kNumActions; ++i) mask_buffer_[i] = legal[i] ? 1 : 0;
+  // Straight into the buffer Python sees (mask-buffer.md, #15).
+  static_assert(kNumActions == kTotalActions,
+                "write_run_valid_actions writes kTotalActions bytes");
+  write_run_valid_actions(state_, mask_buffer_.data());
 }
 
 }  // namespace minispire

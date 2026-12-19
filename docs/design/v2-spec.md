@@ -2125,11 +2125,20 @@ Not design questions — settled, but easy to lose between here and the code.
 | requirement | why |
 |---|---|
 | **Version the obs/action layout**, and report the version with every published result | v1.0.0 froze a layout and published numbers against it. Any later recount invalidates them silently unless the layout is versioned. |
-| **`compute_obs` must update incrementally** | The observation is 2.32× v1.0.0's and ~1,162 floats of it (the map) are constant within a fight. v1.0.0 published 438k/259k steps/sec. |
+| **`compute_obs` must update incrementally** | The observation is 2.32× v1.0.0's and ~1,162 floats of it (the map) are constant within a fight. v1.0.0 published 438k/259k steps/sec. Not built: see the 2026-12-19 ruling below. |
 | **Publish per-block offsets as header constants, `static_assert`ed against their writers** | §5.4. `sts_lightspeed`'s own `getObservationMaximums` is misaligned against the observation it describes — the bug this prevents. |
 | **Add `legal_actions()`** | Additive; MCTS wants child enumeration, not a mask scan. |
 | **Add a no-observation step path** | The comparable measurement against pure simulators, and what an MCTS rollout actually needs. |
 | **Publish the normalisation constants** | Makes normalisation auditable rather than implicit. |
+
+> **Ruled 2026-12-19 (Rob; #75, measured in #23).** On random play,
+> `RunObs::write` is 0.94 µs of `RunEnv::step`'s 7.9 µs, so an incremental
+> observation could save at most about 12%. It is not built. The mask copy,
+> 4.4 µs of the same step and 5.0 µs of `CombatEnv::step`'s 6.9 µs, is fixed
+> instead, before v2.0.0 (#15). `legal_actions()` exists in C++
+> (`run_legal_actions`, run_loop.h), and `run_apply_action` steps a `RunState`
+> without an observation. Binding either to Python, and a `RunEnv` step that
+> skips the observation, wait until MCTS needs them.
 
 ### 10.5 The environment is not designed around SB3
 

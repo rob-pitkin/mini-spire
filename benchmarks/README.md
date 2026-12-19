@@ -58,9 +58,29 @@ does not — the numbers are flat. Real vectorisation needs ROB-57 (thread-safe
 `CombatEnv`); until then, treat the batched rows as a control rather than a
 scaling result.
 
-## Open regression: the mask copy (deferred to the post-v2 pass)
+## Fixed regression: the mask copy (#15, 2026-12-19)
 
-**Do not publish an engine-path number from a v2 build until this is fixed.**
+> **Fixed 2026-12-19, before v2.0.0 (#15, `docs/design/mask-buffer.md`).**
+> `write_valid_actions` and `write_run_valid_actions` now write straight into
+> the env's byte buffer; `valid_actions` and `run_valid_actions` remain as
+> wrappers for callers off the step path. Release, interleaved three rounds
+> against the binary built from the commit before (`667e2bc`), each a median
+> of 5 trials, at load averages from 25 (just after the builds) down to 6.9:
+>
+> | | before | after |
+> |---|---:|---:|
+> | `CombatEnv` step (`apply_action_us`) | 6.93 µs | 2.39 µs |
+> | `RunEnv::step`, random play | 7.97 µs | 3.66 µs |
+> | combat reset | 15.9 µs | 11.2 µs |
+> | engine path | 93.8k steps/sec | 171k steps/sec |
+> | env path (`bench.py`, 1 env) | 99k steps/sec | 190k steps/sec |
+>
+> The three rounds spread by 0.5% at most for `CombatEnv`, and by 2.5% at
+> most for `RunEnv::step`. The env path's two runs
+> were not interleaved: before at load 2.7, after at load 8.2. The zero fill
+> of all 8,691 bytes costs 16 ns. Before the fix, the copy was 5.0 µs of
+> the combat step and 4.4 µs of the run step. The section below is the
+> regression as it was found, kept as the record.
 
 Widening the action space to v2's 2,135 (commit `a9198af`) cost 14% on the
 engine path, measured with `minispire_bench 300000`, Release, run twice and
