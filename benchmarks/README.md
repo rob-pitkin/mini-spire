@@ -9,18 +9,38 @@ uv run python benchmarks/bench.py --json benchmarks/results.json
 **Release only.** Debug and ASan builds differ by an order of magnitude and are
 not publishable numbers.
 
-## The two numbers, and why both
+## The numbers
 
-| | what it measures | M1 MacBook Pro |
-|---|---|---:|
-| **engine path** | `CombatEnv` driven from C++ — step, observation, mask. No Python. | ~438k steps/sec |
-| **env path** | the same work through pybind11 + the Gymnasium wrapper, end to end. | ~259k steps/sec |
+Measured 2026-12-19 on the M1 MacBook Pro, Release. v1.0.0 and v2 (`a6a06bd`)
+were built side by side and run interleaved: the engine path 3 rounds, each a
+median of 5 trials, and the env path 2 rounds, at load averages of 2.5 to 3.4.
+Each row's rounds agree to within 2.1%.
 
-The 1.7× gap between them is the cost of crossing into Python once per step.
+| | what it measures | v1.0.0 | v2 |
+|---|---|---:|---:|
+| **step time** | `CombatEnv::step` from C++, timed around the call: the game, the observation and the mask. | **1.56 µs** | **2.37 µs** |
+| engine path | the C++ harness's loop end to end, in steps/sec. The loop also picks a random legal action. | 436k | 172k |
+| action selection | the C++ harness's scan of the mask for that random action, per step | 0.37 µs | 2.74 µs |
+| **env path** | the loop through pybind11 and the Gymnasium wrapper, end to end, 1 env, in steps/sec | **264k** | **192k** |
+| reset | `CombatEnv::reset` from C++ | 5.3 µs | 11.1 µs |
+| observation / actions | floats / indices | 1,772 / 1,136 | 8,773 / 8,691 |
 
-The engine path bounds what the binding layer could ever reach; the env path is
-what a training loop actually gets. Publishing one without the other invites the
-reader to assume the wrong one.
+**The step time is the engine's figure (Rob, 2026-12-19, #23).** v2's action
+space is 7.7 times as wide as v1.0.0's, and the C++ harness picks its random
+action with a scalar scan of every mask byte, so that scan now costs more than
+the step. The engine path's rate measures the harness more than the engine. An
+agent never scans the mask (MaskablePPO feeds it to the policy), so selection
+is the harness's cost, not the environment's. The step time is timed directly
+around `step()`, not derived by subtraction.
+
+**The env path is what a training loop gets.** It samples with numpy's
+`flatnonzero`, which is faster than the C++ scalar scan, so in v2 it runs
+faster than the engine path. The gap between the two is no longer the cost of
+crossing into Python, as it was in v1.0.0 (1.7×).
+
+v1.0.0's column was re-measured on 2026-12-19. Its published figures were
+~438k and ~259k (`results.json` at the `v1.0.0` tag). `results.json` now holds
+the second env-path round's run of `bench.py` at `a6a06bd`.
 
 ## What this harness is careful not to do
 
@@ -42,8 +62,9 @@ Two habits follow from that:
   publishing the derived one.
 - **Sampling is still reported, separately.** A trained policy consumes the mask
   directly and never allocates an array of legal indices, so the harness's
-  `flatnonzero` + RNG cost is not the environment's. It is about a third of wall
-  time, which is the whole reason the two numbers differ.
+  `flatnonzero` + RNG cost is not the environment's. In `bench.py`'s
+  breakdown it is 40% of wall time in v2 (37% in v1.0.0), measured
+  2026-12-19.
 - **The engine path drives `CombatEnv`, not raw `CombatState`.** An earlier
   draft of this benchmark timed `valid_actions` + `apply_action` only, which
   skips computing the observation — strictly less work than the env path does,
@@ -92,7 +113,7 @@ interleaved against the parent commit:
 | `apply_action_us` (includes obs + mask rebuild) | 1.95 | 2.25 |
 | `action_select_us` (harness mask scan) | 0.524 | 0.686 |
 
-The 347k baseline is lower than the ~438k in the table above because the
+The 347k baseline is lower than v1.0.0's published ~438k because the
 engine has grown since that measurement (Powers, relics, a 270-card
 vocabulary). The comparison here is only between these two commits.
 

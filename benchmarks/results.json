@@ -1,46 +1,46 @@
 {
   "engine": {
-    "engine_steps_per_sec": 438376.0,
-    "valid_actions_us": 0.016,
-    "apply_action_us": 1.551,
-    "action_select_us": 0.368,
-    "reset_us": 5.23,
-    "mean_episode_len": 18.2,
+    "engine_steps_per_sec": 171226.0,
+    "valid_actions_us": 0.017,
+    "apply_action_us": 2.385,
+    "action_select_us": 2.764,
+    "reset_us": 11.18,
+    "mean_episode_len": 18.1,
     "steps": 200000.0,
-    "spread_pct": 0.8
+    "spread_pct": 0.7
   },
   "env_e2e": {
-    "1": 259081.5082458406,
-    "8": 254925.3434347881,
-    "32": 256606.49465014014,
-    "256": 256343.22628045944
+    "1": 191463.71017081838,
+    "8": 189245.69549390732,
+    "32": 189611.11241713472,
+    "256": 185200.0469645023
   },
   "env": {
     "1": {
-      "steps_per_sec": 163216.1247553207,
-      "select_share": 0.3700456150708003,
+      "steps_per_sec": 113433.24723393793,
+      "select_share": 0.40357505545140004,
       "episodes": 11100
     },
     "8": {
-      "steps_per_sec": 160983.3830779648,
-      "select_share": 0.3740525645340707,
+      "steps_per_sec": 113627.22019152886,
+      "select_share": 0.4011960659788022,
       "episodes": 11108
     },
     "32": {
-      "steps_per_sec": 162835.16100783343,
-      "select_share": 0.37485883610270326,
+      "steps_per_sec": 113331.20377762213,
+      "select_share": 0.4019952902222289,
       "episodes": 11062
     },
     "256": {
-      "steps_per_sec": 159049.22497790572,
-      "select_share": 0.3683778947766775,
+      "steps_per_sec": 110227.34044428504,
+      "select_share": 0.39752476095895123,
       "episodes": 10919
     }
   },
-  "reset_us": 12.37494871020317,
+  "reset_us": 18.45788210630417,
   "episode_length": 18.566,
-  "obs_size": 1772,
-  "num_actions": 1136,
+  "obs_size": 8773,
+  "num_actions": 8691,
   "machine": "arm64",
   "system": "Darwin"
 }
