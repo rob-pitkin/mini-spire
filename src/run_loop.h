@@ -20,6 +20,24 @@
 
 namespace minispire {
 
+// What is on top of the run, which decides what can be done (run-env.md
+// §2.2). Only the top screen's actions are live. The TUI draws its main tab
+// from it (run-tui.md §4.1), so the screen drawn and the mask cannot disagree.
+enum class RunScreen {
+  Over,    // the run has ended
+  Combat,  // a fight: the combat engine's own mask
+  Grid,    // a deck choice, over everything below it
+  Reward,  // a card reward or waiting potion rewards, over the room
+  Room,    // the room's own menu
+};
+RunScreen run_screen(const RunState& run);
+
+// The shelf slot a purchase of `id` buys: the cheapest unsold, affordable slot
+// selling it (Rob, R4), since The Courier's restock can put one card or potion
+// on the shelf twice and the action names the card, not the slot. -1 if none.
+int cheapest_shop_card(const RunState& run, CardId id);
+int cheapest_shop_potion(const RunState& run, PotionId id);
+
 // The legal action indices, ascending. Empty once the run is over.
 std::vector<int> run_legal_actions(const RunState& run);
 

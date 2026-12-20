@@ -8,8 +8,11 @@
 #include <cstdint>
 #include <vector>
 
+#include "combat_view.h"
+#include "query.h"  // effective_cost
 #include "run_obs.h"
 #include "run_state.h"
+#include "run_view.h"
 #include "turn_loop.h"
 
 namespace minispire {
@@ -76,6 +79,33 @@ class RunEnv {
 
   RunEnv clone() const { return *this; }
 
+  // What the TUI draws (run-tui.md §4.1): the header, the map, the deck, and
+  // the screen on top.
+  RunView view() const { return run_view(state_); }
+
+  // The run's fight, through the accessors CombatEnv has (run-tui.md §4.3,
+  // Rob Q2), so the TUI's fight screen takes either env. Each throws
+  // std::logic_error when the run is not in a fight: run.combat then holds
+  // the last fight, and reading it would draw a fight that has ended.
+  StatePiles state_piles() const { return minispire::state_piles(fight()); }
+  ChoiceView choice_view() const { return minispire::choice_view(fight()); }
+  std::vector<int> enemy_max_hps() const {
+    return minispire::enemy_max_hps(fight());
+  }
+  std::vector<EnemyKind> enemy_kinds() const {
+    return minispire::enemy_kinds(fight());
+  }
+  int effective_cost(CardId card) const {
+    return minispire::effective_cost(fight(), card);
+  }
+  int play_action(int hand_index, int target) const {
+    return minispire::play_action(fight(), hand_index, target);
+  }
+  int choice_action(int option_index) const {
+    return minispire::choice_action(fight(), option_index);
+  }
+  int turn_number() const { return fight().turn_number; }
+
   // run-env.md S2: a floor counts once its room is left. Inside floor f's
   // room (a fight, a shop, its reward screen) f − 1 are cleared; on the map
   // after it, f; at Neow, none.
@@ -85,6 +115,7 @@ class RunEnv {
   static float potential(const RunState& run, const RunRewardConfig& reward);
 
  private:
+  const CombatState& fight() const;
   void refresh_buffers();
 
   RunState state_;

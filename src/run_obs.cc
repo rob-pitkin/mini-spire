@@ -5,24 +5,6 @@
 #include "run_loop.h"
 
 namespace minispire {
-namespace {
-
-static_assert(RunObs::kChoiceIndex + CombatEnv::kChoiceObsSize ==
-                  CombatEnv::kPotionObsIndex,
-              "the choice block is not where RunObs::kChoiceIndex says it is");
-
-// One card in the choice block's slot format: occupied, card id, damage, cost
-// column. Out of a fight the damage and cost are the printed ones.
-void write_card_slot(const Card& card, float* slot) {
-  slot[0] = 1.0f;
-  slot[1] = static_cast<float>(static_cast<int>(card.card_id));
-  slot[2] = static_cast<float>(CARD_DATABASE.at(card.card_id).damage);
-  slot[3] = static_cast<float>(printed_cost_column(card.card_id));
-}
-
-float run_screen_kind(RunScreenKind kind) {
-  return static_cast<float>(kNumChoiceKinds + static_cast<int>(kind));
-}
 
 RunScreenKind grid_kind(const PendingDeckChoice& choice) {
   switch (choice.purpose) {
@@ -46,6 +28,37 @@ RunScreenKind grid_kind(const PendingDeckChoice& choice) {
   }
   return RunScreenKind::Remove;
 }
+
+RelicIconContext run_relic_icon_context(const RunState& run) {
+  RelicIconContext context;
+  context.curses_in_deck = static_cast<int>(
+      std::count_if(run.master_deck.begin(), run.master_deck.end(),
+                    [](const Card& c) {
+                      return CARD_DATABASE.at(c.card_id).type == CardType::Curse;
+                    }));
+  context.fought_in_this_room = run.fought_in_this_room;
+  return context;
+}
+
+namespace {
+
+static_assert(RunObs::kChoiceIndex + CombatEnv::kChoiceObsSize ==
+                  CombatEnv::kPotionObsIndex,
+              "the choice block is not where RunObs::kChoiceIndex says it is");
+
+// One card in the choice block's slot format: occupied, card id, damage, cost
+// column. Out of a fight the damage and cost are the printed ones.
+void write_card_slot(const Card& card, float* slot) {
+  slot[0] = 1.0f;
+  slot[1] = static_cast<float>(static_cast<int>(card.card_id));
+  slot[2] = static_cast<float>(CARD_DATABASE.at(card.card_id).damage);
+  slot[3] = static_cast<float>(printed_cost_column(card.card_id));
+}
+
+float run_screen_kind(RunScreenKind kind) {
+  return static_cast<float>(kNumChoiceKinds + static_cast<int>(kind));
+}
+
 
 // The choice block out of a fight (Rob O3): the run's card screen on top, a
 // deck grid over a card reward, as the action mask has them (run-env.md §2.2).
@@ -87,12 +100,6 @@ void write_card_screen(const RunState& run, float* o) {
   }
 }
 
-int curses_in(const std::vector<Card>& deck) {
-  return static_cast<int>(std::count_if(deck.begin(), deck.end(), [](const Card& c) {
-    return CARD_DATABASE.at(c.card_id).type == CardType::Curse;
-  }));
-}
-
 // The prefix out of a fight (Rob O1): the top bar's HP, Max HP and gold in the
 // player block, the belt, the relics, and the run's card screen in the choice
 // block. The combat-only fields, enemies, piles and turn stay zero.
@@ -105,10 +112,7 @@ void write_prefix_out_of_combat(const RunState& run, float* o) {
   }
   o[CombatEnv::kPotionObsIndex + kNumPotions] =
       static_cast<float>(run.potion_slots);
-  RelicIconContext context;
-  context.curses_in_deck = curses_in(run.master_deck);
-  context.fought_in_this_room = run.fought_in_this_room;
-  CombatEnv::write_relic_obs(run.relics, context, o);
+  CombatEnv::write_relic_obs(run.relics, run_relic_icon_context(run), o);
   write_card_screen(run, o + RunObs::kChoiceIndex);
 }
 

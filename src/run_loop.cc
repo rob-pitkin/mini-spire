@@ -20,27 +20,40 @@ int printed_cost_column(CardId id) {
   return data.cost;
 }
 
-namespace {
-
-// What is on top of the run, which decides what can be done (run-env.md
-// §2.2). Only the top screen's actions are live.
-enum class Screen {
-  Over,    // the run has ended
-  Combat,  // a fight: the combat engine's own mask
-  Grid,    // a deck choice, over everything below it
-  Reward,  // a card reward or waiting potion rewards, over the room
-  Room,    // the room's own menu
-};
-
-Screen top_screen(const RunState& run) {
-  if (run.is_terminal()) return Screen::Over;
-  if (run.phase == Phase::Combat) return Screen::Combat;
-  if (run.has_pending_deck_choice()) return Screen::Grid;
+RunScreen run_screen(const RunState& run) {
+  if (run.is_terminal()) return RunScreen::Over;
+  if (run.phase == Phase::Combat) return RunScreen::Combat;
+  if (run.has_pending_deck_choice()) return RunScreen::Grid;
   if (!run.card_reward.empty() || !run.pending_potion_rewards.empty()) {
-    return Screen::Reward;
+    return RunScreen::Reward;
   }
-  return Screen::Room;
+  return RunScreen::Room;
 }
+
+// The cheapest unsold, affordable slot selling `id` (Rob, R4): The Courier's
+// restock can put one card or potion on the shelf twice. Ties go to the
+// first.
+int cheapest_shop_card(const RunState& run, CardId id) {
+  int pick = -1;
+  for (int i = 0; i < static_cast<int>(run.shop_cards.size()); ++i) {
+    const ShopItem& item = run.shop_cards[i];
+    if (item.sold || item.card.card_id != id || run.gold < item.price) continue;
+    if (pick < 0 || item.price < run.shop_cards[pick].price) pick = i;
+  }
+  return pick;
+}
+
+int cheapest_shop_potion(const RunState& run, PotionId id) {
+  int pick = -1;
+  for (int i = 0; i < static_cast<int>(run.shop_potions.size()); ++i) {
+    const ShopPotion& potion = run.shop_potions[i];
+    if (potion.sold || potion.id != id || run.gold < potion.price) continue;
+    if (pick < 0 || potion.price < run.shop_potions[pick].price) pick = i;
+  }
+  return pick;
+}
+
+namespace {
 
 int card_select(CardId id) {
   return encode_action(ActionBlock::CardSelect, static_cast<int>(id), 0,
@@ -180,29 +193,6 @@ int card_reward_index(const RunState& run, CardId id) {
   return -1;
 }
 
-// The cheapest unsold, affordable slot selling `id` (Rob, R4): The Courier's
-// restock can put one card or potion on the shelf twice. Ties go to the
-// first.
-int cheapest_shop_card(const RunState& run, CardId id) {
-  int pick = -1;
-  for (int i = 0; i < static_cast<int>(run.shop_cards.size()); ++i) {
-    const ShopItem& item = run.shop_cards[i];
-    if (item.sold || item.card.card_id != id || run.gold < item.price) continue;
-    if (pick < 0 || item.price < run.shop_cards[pick].price) pick = i;
-  }
-  return pick;
-}
-
-int cheapest_shop_potion(const RunState& run, PotionId id) {
-  int pick = -1;
-  for (int i = 0; i < static_cast<int>(run.shop_potions.size()); ++i) {
-    const ShopPotion& potion = run.shop_potions[i];
-    if (potion.sold || potion.id != id || run.gold < potion.price) continue;
-    if (pick < 0 || potion.price < run.shop_potions[pick].price) pick = i;
-  }
-  return pick;
-}
-
 int shop_relic_index(const RunState& run, RelicId id) {
   for (int i = 0; i < static_cast<int>(run.shop_relics.size()); ++i) {
     if (!run.shop_relics[i].sold && run.shop_relics[i].id == id) return i;
@@ -226,11 +216,11 @@ bool apply_rest_option(RunState& run, RestOption option) {
   return false;
 }
 
-bool apply_decline(RunState& run, Screen screen) {
+bool apply_decline(RunState& run, RunScreen screen) {
   switch (screen) {
-    case Screen::Grid:
+    case RunScreen::Grid:
       return run.cancel_deck_choice();
-    case Screen::Reward:
+    case RunScreen::Reward:
       // A card reward is skipped. With only potions waiting it is Proceed:
       // in a shop (Cauldron) the screen closes over the shelves, and
       // anywhere else the room is left, as skip_card_reward does.
@@ -238,7 +228,7 @@ bool apply_decline(RunState& run, Screen screen) {
         return run.close_potion_rewards();
       }
       return run.skip_card_reward();
-    case Screen::Room:
+    case RunScreen::Room:
       switch (run.phase) {
         case Phase::Shop:
           return run.leave_shop();
@@ -249,8 +239,8 @@ bool apply_decline(RunState& run, Screen screen) {
         default:
           return false;
       }
-    case Screen::Over:
-    case Screen::Combat:
+    case RunScreen::Over:
+    case RunScreen::Combat:
       return false;
   }
   return false;
@@ -260,17 +250,17 @@ bool apply_decline(RunState& run, Screen screen) {
 
 std::vector<int> run_legal_actions(const RunState& run) {
   std::vector<int> out;
-  switch (top_screen(run)) {
-    case Screen::Over:
+  switch (run_screen(run)) {
+    case RunScreen::Over:
       return out;
-    case Screen::Combat: {
+    case RunScreen::Combat: {
       const std::vector<bool> mask = valid_actions(run.combat);
       for (int a = 0; a < kTotalActions; ++a) {
         if (mask[a]) out.push_back(a);
       }
       return out;
     }
-    case Screen::Grid:
+    case RunScreen::Grid:
       for (CardId id : run.deck_choice_candidates()) {
         out.push_back(card_select(id));
       }
@@ -278,11 +268,11 @@ std::vector<int> run_legal_actions(const RunState& run) {
         out.push_back(encode_action(ActionBlock::Decline));
       }
       break;
-    case Screen::Reward:
+    case RunScreen::Reward:
       add_reward_actions(run, out);
       add_belt_actions(run, out);
       break;
-    case Screen::Room:
+    case RunScreen::Room:
       add_room_actions(run, out);
       add_belt_actions(run, out);
       break;
@@ -292,7 +282,7 @@ std::vector<int> run_legal_actions(const RunState& run) {
 }
 
 void write_run_valid_actions(const RunState& run, uint8_t* out) {
-  if (top_screen(run) == Screen::Combat) {
+  if (run_screen(run) == RunScreen::Combat) {
     write_valid_actions(run.combat, out);
     return;
   }
@@ -308,9 +298,9 @@ std::vector<bool> run_valid_actions(const RunState& run) {
 
 bool run_apply_action(RunState& run, int action) {
   if (action < 0 || action >= kTotalActions) return false;
-  const Screen screen = top_screen(run);
+  const RunScreen screen = run_screen(run);
 
-  if (screen == Screen::Combat) {
+  if (screen == RunScreen::Combat) {
     if (!apply_action(run.combat, action)) return false;
     if (run.combat.outcome != Outcome::InProgress) run.end_combat();
     return true;
@@ -322,14 +312,14 @@ bool run_apply_action(RunState& run, int action) {
   const DecodedAction d = decode_action(action);
   switch (d.block) {
     case ActionBlock::CardSelect:
-      if (screen == Screen::Grid) return run.resolve_deck_choice(d.card());
-      if (screen == Screen::Reward) {
+      if (screen == RunScreen::Grid) return run.resolve_deck_choice(d.card());
+      if (screen == RunScreen::Reward) {
         return run.take_card_reward(card_reward_index(run, d.card()));
       }
       return run.buy_card(cheapest_shop_card(run, d.card()));
     case ActionBlock::PotionSelect: {
       const PotionId id = static_cast<PotionId>(d.entity);
-      if (screen == Screen::Reward) {
+      if (screen == RunScreen::Reward) {
         return run.take_potion_reward(
             potion_index(run.pending_potion_rewards, id));
       }

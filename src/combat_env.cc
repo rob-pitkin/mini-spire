@@ -436,22 +436,7 @@ void CombatEnv::write_obs(const CombatState& state, float* o) {
   static_assert(CombatEnv::kPotionObsIndex + kPotionObsSize ==
                     CombatEnv::kRelicObsIndex,
                 "relic blocks are not where kRelicObsIndex says they are");
-  RelicIconContext context;
-  context.in_combat = true;
-  context.turn_number = state.turn_number;
-  context.fought_in_this_room = true;
-  // Du-Vu Doll counts the master deck's curses. In a fight every master-deck
-  // card is in one of these piles, and an Act 1 fight creates no curse.
-  for (const std::vector<Card>* pile :
-       {&state.current_hand, &state.draw_pile, &state.discard_pile,
-        &state.exhaust_pile}) {
-    for (const Card& card : *pile) {
-      if (CARD_DATABASE.at(card.card_id).type == CardType::Curse) {
-        ++context.curses_in_deck;
-      }
-    }
-  }
-  write_relic_obs(state.relics, context, o);
+  write_relic_obs(state.relics, combat_relic_icon_context(state), o);
 }
 
 std::array<float, CombatEnv::kObsSize> CombatEnv::obs_scale() {
@@ -531,76 +516,19 @@ void CombatEnv::compute_mask() {
 }
 
 StatePiles CombatEnv::state_piles() const {
-  StatePiles out;
-  out.hand.reserve(state_.current_hand.size());
-  out.discard.reserve(state_.discard_pile.size());
-  out.exhaust.reserve(state_.exhaust_pile.size());
-  out.hand_costs.reserve(state_.current_hand.size());
-  out.discard_costs.reserve(state_.discard_pile.size());
-  out.exhaust_costs.reserve(state_.exhaust_pile.size());
-  for (const Card& c : state_.current_hand) {
-    out.hand.push_back(c.card_id);
-    out.hand_costs.push_back(instance_effective_cost(state_, c));
-  }
-  for (const Card& c : state_.discard_pile) {
-    out.discard.push_back(c.card_id);
-    out.discard_costs.push_back(instance_effective_cost(state_, c));
-  }
-  for (const Card& c : state_.exhaust_pile) {
-    out.exhaust.push_back(c.card_id);
-    out.exhaust_costs.push_back(instance_effective_cost(state_, c));
-  }
-  // Draw pile: tally per CardId. Order is not exposed (see StatePiles doc), so
-  // each type's costs are sorted rather than left in pile order.
-  for (const Card& c : state_.draw_pile) {
-    ++out.draw[c.card_id];
-    out.draw_costs[c.card_id].push_back(instance_effective_cost(state_, c));
-  }
-  for (auto& [id, costs] : out.draw_costs) std::sort(costs.begin(), costs.end());
-  return out;
+  return minispire::state_piles(state_);
 }
 
 ChoiceView CombatEnv::choice_view() const {
-  ChoiceView out;
-  const PendingChoice& pc = state_.pending_choice;
-  out.active = pc.active();
-  if (!out.active) return out;
-  out.kind = pc.kind;
-  out.source_card = pc.source_card;
-  out.is_optional = pc.is_optional;
-  out.copies = pc.copies;
-  out.arrives_free = pc.arrives_free;
-  out.picks_left = pc.max_picks - pc.picks_made;
-  out.pool = pc.pool;
-  out.staged.reserve(pc.picks_made);
-  for (int i = 0; i < pc.picks_made; ++i) out.staged.push_back(pc.staged[i].card_id);
-  for (int i = 0; i < state_.card_queue.size(); ++i) {
-    const QueuedPlay& p = state_.card_queue.at(i);
-    if (!p.end_of_turn) out.queued.push_back(p.instance.card_id);
-  }
-  out.options.reserve(pc.num_options);
-  out.option_damage.reserve(pc.num_options);
-  out.option_costs.reserve(pc.num_options);
-  for (int i = 0; i < pc.num_options; ++i) {
-    out.options.push_back(pc.options[i].card_id);
-    out.option_damage.push_back(instance_card_damage(state_, pc.options[i]));
-    out.option_costs.push_back(instance_effective_cost(state_, pc.options[i]));
-  }
-  return out;
+  return minispire::choice_view(state_);
 }
 
 std::vector<int> CombatEnv::enemy_max_hps() const {
-  std::vector<int> out;
-  out.reserve(state_.enemies.size());
-  for (const Enemy& e : state_.enemies) out.push_back(e.max_hp);
-  return out;
+  return minispire::enemy_max_hps(state_);
 }
 
 std::vector<EnemyKind> CombatEnv::enemy_kinds() const {
-  std::vector<EnemyKind> out;
-  out.reserve(state_.enemies.size());
-  for (const Enemy& e : state_.enemies) out.push_back(e.kind);
-  return out;
+  return minispire::enemy_kinds(state_);
 }
 
 int CombatEnv::effective_cost(CardId card) const {
@@ -611,26 +539,11 @@ int CombatEnv::effective_cost(CardId card) const {
 // where pybind11 turns std::out_of_range into an IndexError, and an assert
 // compiled out of a release build would hand encode_action a bad index.
 int CombatEnv::play_action(int hand_index, int target) const {
-  if (hand_index < 0 ||
-      hand_index >= static_cast<int>(state_.current_hand.size())) {
-    throw std::out_of_range("play_action: no card at that hand position");
-  }
-  if (target < 0 || target >= kMaxEnemies) {
-    throw std::out_of_range("play_action: target is not an enemy slot");
-  }
-  const Card& c = state_.current_hand[static_cast<std::size_t>(hand_index)];
-  return encode_action(ActionBlock::Combat, static_cast<int>(c.card_id), target,
-                       cost_column(state_, c));
+  return minispire::play_action(state_, hand_index, target);
 }
 
 int CombatEnv::choice_action(int option_index) const {
-  const PendingChoice& pc = state_.pending_choice;
-  if (!pc.active() || option_index < 0 || option_index >= pc.num_options) {
-    throw std::out_of_range("choice_action: no such option");
-  }
-  const Card& c = pc.options[option_index];
-  return encode_action(ActionBlock::CardSelect, static_cast<int>(c.card_id), 0,
-                       cost_column(state_, c));
+  return minispire::choice_action(state_, option_index);
 }
 
 }  // namespace minispire

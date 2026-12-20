@@ -75,6 +75,13 @@ void RunEnv::step(int action) {
   refresh_buffers();
 }
 
+const CombatState& RunEnv::fight() const {
+  if (state_.phase != Phase::Combat) {
+    throw std::logic_error("RunEnv: the run is not in a fight");
+  }
+  return state_.combat;
+}
+
 void RunEnv::refresh_buffers() {
   RunObs::write(state_, obs_buffer_.data());
   if (truncated_) {

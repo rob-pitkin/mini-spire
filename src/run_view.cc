@@ -1,0 +1,317 @@
+#include "run_view.h"
+
+#include <cstdint>
+
+#include "combat_view.h"
+#include "turn_loop.h"
+
+namespace minispire {
+namespace {
+
+// The run's mask, read once per view: every button's action is checked
+// against it, so a view never offers what the run refuses.
+class Legal {
+ public:
+  explicit Legal(const RunState& run) : mask_(kTotalActions) {
+    write_run_valid_actions(run, mask_.data());
+  }
+  // `action` if it is legal now, else -1.
+  int operator()(int action) const { return mask_[action] ? action : -1; }
+
+ private:
+  std::vector<uint8_t> mask_;
+};
+
+int card_select(CardId id) {
+  return encode_action(ActionBlock::CardSelect, static_cast<int>(id), 0,
+                       printed_cost_column(id));
+}
+
+std::vector<PotionSlotView> belt(const std::vector<PotionId>& potions,
+                                 const Legal& legal) {
+  std::vector<PotionSlotView> out;
+  for (PotionId id : potions) {
+    PotionSlotView slot;
+    slot.id = id;
+    const int p = static_cast<int>(id);
+    slot.discard_action = legal(encode_action(ActionBlock::PotionDiscard, p));
+    for (int target = 0; target < kMaxEnemies; ++target) {
+      slot.drink_actions[target] =
+          legal(encode_action(ActionBlock::PotionUse, p, target));
+    }
+    out.push_back(slot);
+  }
+  return out;
+}
+
+std::vector<RelicSlotView> relic_slots(const std::vector<HeldRelic>& relics,
+                                       const RelicIconContext& context) {
+  std::vector<RelicSlotView> out;
+  for (const HeldRelic& relic : relics) {
+    out.push_back(RelicSlotView{relic.id, relic_icon(relic, context)});
+  }
+  return out;
+}
+
+HeaderView header(const RunState& run, const Legal& legal) {
+  HeaderView h;
+  h.floor = run.floor;
+  h.final_floor = run.final_floor;
+  h.boss = run.boss;
+  if (run.phase == Phase::Combat) {
+    // The fight owns these while it lasts (v2-spec §3): the prefix of the
+    // observation reads them from run.combat too.
+    const CombatState& fight = run.combat;
+    h.hp = fight.character.hp;
+    h.max_hp = fight.character.max_hp;
+    h.gold = fight.gold;
+    h.potion_slots = fight.potion_slots;
+    h.potions = belt(fight.potions, legal);
+    h.relics = relic_slots(fight.relics, combat_relic_icon_context(fight));
+  } else {
+    h.hp = run.hp;
+    h.max_hp = run.max_hp;
+    h.gold = run.gold;
+    h.potion_slots = run.potion_slots;
+    h.potions = belt(run.potions, legal);
+    h.relics = relic_slots(run.relics, run_relic_icon_context(run));
+  }
+  return h;
+}
+
+MapView map_view(const RunState& run, const Legal& legal) {
+  MapView m;
+  m.floor = run.floor;
+  m.column = run.column;
+  m.boss = run.boss;
+  const bool choosing =
+      run_screen(run) == RunScreen::Room && run.phase == Phase::Map;
+  for (int y = 0; y < static_cast<int>(run.map.size()); ++y) {
+    for (int x = 0; x < static_cast<int>(run.map[y].size()); ++x) {
+      const MapNode& node = run.map[y][x];
+      if (!node.is_room()) continue;
+      MapNodeView v;
+      v.x = x;
+      v.y = y;
+      v.room = node.room;
+      for (const MapEdge& edge : node.edges) {
+        if (edge.dst_y == y + 1) v.next_columns.push_back(edge.dst_x);
+      }
+      // path[f - 1] is floor f's column, and floor f stands on row f - 1.
+      v.visited = y < static_cast<int>(run.path.size()) && run.path[y] == x;
+      // The next floor is row `floor` (add_room_actions).
+      if (choosing && y == run.floor) {
+        v.action = legal(encode_action(ActionBlock::Map, y * kMapWidth + x));
+      }
+      m.nodes.push_back(v);
+    }
+  }
+  return m;
+}
+
+RewardView reward_view(const RunState& run, const Legal& legal) {
+  RewardView r;
+  for (const Card& card : run.card_reward) {
+    r.cards.push_back(
+        CardOptionView{card.card_id, legal(card_select(card.card_id))});
+  }
+  r.take_max_hp_action = legal(encode_action(ActionBlock::TakeMaxHp));
+  for (PotionId id : run.pending_potion_rewards) {
+    r.potions.push_back(PotionOptionView{
+        id,
+        legal(encode_action(ActionBlock::PotionSelect, static_cast<int>(id)))});
+  }
+  r.more_card_rewards = static_cast<int>(run.queued_card_rewards.size());
+  r.decline_action = legal(encode_action(ActionBlock::Decline));
+  return r;
+}
+
+ShopView shop_view(const RunState& run, const Legal& legal) {
+  ShopView s;
+  for (int i = 0; i < static_cast<int>(run.shop_cards.size()); ++i) {
+    const ShopItem& item = run.shop_cards[i];
+    ShopCardView v;
+    v.card = item.card.card_id;
+    v.rarity = item.rarity;
+    v.price = item.price;
+    v.sold = item.sold;
+    v.on_sale = item.on_sale;
+    v.action = item.sold ? -1 : legal(card_select(item.card.card_id));
+    v.buys_this = v.action >= 0 && cheapest_shop_card(run, v.card) == i;
+    s.cards.push_back(v);
+  }
+  for (const ShopRelic& relic : run.shop_relics) {
+    ShopRelicView v;
+    v.id = relic.id;
+    v.price = relic.price;
+    v.sold = relic.sold;
+    v.action = relic.sold ? -1
+                          : legal(encode_action(ActionBlock::RelicSelect,
+                                                static_cast<int>(relic.id)));
+    s.relics.push_back(v);
+  }
+  for (int i = 0; i < static_cast<int>(run.shop_potions.size()); ++i) {
+    const ShopPotion& potion = run.shop_potions[i];
+    ShopPotionView v;
+    v.id = potion.id;
+    v.price = potion.price;
+    v.sold = potion.sold;
+    v.action = potion.sold ? -1
+                           : legal(encode_action(ActionBlock::PotionSelect,
+                                                 static_cast<int>(potion.id)));
+    v.buys_this = v.action >= 0 && cheapest_shop_potion(run, v.id) == i;
+    s.potions.push_back(v);
+  }
+  // As the observation has them: a negative price is the used sentinel.
+  s.removal_price = run.shop_remove_price < 0 ? 0 : run.shop_remove_price;
+  s.removal_used = run.shop_remove_price < 0;
+  s.removal_action = legal(encode_action(ActionBlock::Purpose, 0));
+  s.leave_action = legal(encode_action(ActionBlock::Decline));
+  return s;
+}
+
+RestView rest_view(const RunState& run, const Legal& legal) {
+  RestView r;
+  std::vector<RestOption> shown = {RestOption::Rest, RestOption::Smith};
+  if (run.has_relic(RelicId::Girya)) shown.push_back(RestOption::Lift);
+  if (run.has_relic(RelicId::PeacePipe)) shown.push_back(RestOption::Toke);
+  if (run.has_relic(RelicId::Shovel)) shown.push_back(RestOption::Dig);
+  for (RestOption option : shown) {
+    r.options.push_back(
+        RestOptionView{option, legal(encode_action(ActionBlock::RestOption,
+                                                   static_cast<int>(option)))});
+  }
+  r.leave_action = legal(encode_action(ActionBlock::Decline));
+  return r;
+}
+
+// Every option the event's current screen shows, available or not. Option
+// ids are grouped by event in the order StS shows them (event.h); Golden
+// Idol's two screens use disjoint ids.
+std::vector<EventOption> screen_options(EventId id, int screen) {
+  if (id == EventId::GoldenIdol) {
+    if (screen == 0)
+      return {EventOption::GoldenIdolTake, EventOption::GoldenIdolLeave};
+    return {EventOption::GoldenIdolOutrun, EventOption::GoldenIdolSmash,
+            EventOption::GoldenIdolHide};
+  }
+  std::vector<EventOption> out;
+  for (int i = 0; i < kNumEventOptionIds; ++i) {
+    const EventOption option = static_cast<EventOption>(i);
+    if (event_of(option) == id) out.push_back(option);
+  }
+  return out;
+}
+
+EventView event_view(const RunState& run, const Legal& legal) {
+  const EventState& e = run.event;
+  EventView v;
+  v.id = e.id;
+  v.screen = e.screen;
+  v.hp_amount = e.hp_amount;
+  v.hp_amount2 = e.hp_amount2;
+  v.gold_amount = e.gold_amount;
+  v.attempts = e.attempts;
+  if (e.id == EventId::WeMeetAgain) {
+    if (e.potion_index >= 0 &&
+        e.potion_index < static_cast<int>(run.potions.size())) {
+      v.offered_potion = run.potions[e.potion_index];
+    }
+    for (const Card& card : run.master_deck) {
+      if (card.uid == e.card_uid) v.offered_card = card.card_id;
+    }
+  }
+  if (e.id == EventId::DeadAdventurer) v.elite = e.elite;
+  for (EventOption option : screen_options(e.id, e.screen)) {
+    v.options.push_back(EventOptionView{
+        option, legal(encode_action(ActionBlock::EventOption,
+                                    static_cast<int>(option)))});
+  }
+  return v;
+}
+
+GridView grid_view(const RunState& run, const Legal& legal) {
+  const PendingDeckChoice& choice = run.pending_deck_choices.front();
+  GridView g;
+  g.kind = grid_kind(choice);
+  g.event = choice.event;
+  g.neow = choice.neow;
+  g.service = choice.service;
+  if (!choice.event && !choice.neow &&
+      choice.service == DeckChoiceService::None) {
+    g.relic = choice.relic;
+  }
+  g.picks = choice.picks;
+  for (int uid : choice.staged_uids) {
+    for (const Card& card : run.master_deck) {
+      if (card.uid == uid) g.staged.push_back(card.card_id);
+    }
+  }
+  for (CardId id : run.deck_choice_candidates()) {
+    g.candidates.push_back(CardOptionView{id, legal(card_select(id))});
+  }
+  g.cancel_action = legal(encode_action(ActionBlock::Decline));
+  return g;
+}
+
+}  // namespace
+
+RunView run_view(const RunState& run) {
+  const Legal legal(run);
+  RunView v;
+  v.screen = run_screen(run);
+  v.phase = run.phase;
+  v.outcome = run.outcome;
+  v.header = header(run, legal);
+  v.map = map_view(run, legal);
+  for (const Card& card : run.master_deck) {
+    v.deck.push_back(DeckCardView{card.card_id, card.bottle != Bottle::None});
+  }
+  switch (v.screen) {
+    case RunScreen::Grid:
+      v.grid = grid_view(run, legal);
+      break;
+    case RunScreen::Reward:
+      v.reward = reward_view(run, legal);
+      break;
+    case RunScreen::Room:
+      switch (run.phase) {
+        case Phase::Neow:
+          v.neow = NeowView{};
+          for (const NeowBlessing& b : run.neow_blessings) {
+            v.neow->options.push_back(NeowOptionView{
+                b.bonus, b.drawback,
+                legal(encode_action(ActionBlock::NeowBlessing,
+                                    static_cast<int>(b.bonus)))});
+          }
+          break;
+        case Phase::Shop:
+          v.shop = shop_view(run, legal);
+          break;
+        case Phase::Rest:
+          v.rest = rest_view(run, legal);
+          break;
+        case Phase::Event:
+          if (run.event.active) v.event = event_view(run, legal);
+          break;
+        case Phase::Treasure:
+          if (run.closed_chest) {
+            v.chest = ChestView{*run.closed_chest,
+                                legal(encode_action(ActionBlock::OpenChest)),
+                                legal(encode_action(ActionBlock::Decline))};
+          }
+          break;
+        case Phase::Map:  // the map is always built
+        case Phase::Combat:
+        case Phase::Reward:
+          break;
+      }
+      break;
+    case RunScreen::Combat:  // the fight screen reads run.combat
+    case RunScreen::Over:
+      break;
+  }
+  return v;
+}
+
+}  // namespace minispire

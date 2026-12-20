@@ -126,6 +126,15 @@ struct RunObs {
 };
 
 inline constexpr int kNumRunScreenKinds = 9;
+
+// Which of the kinds above a deck choice is (Astrolabe's transform upgrades;
+// Neow's and the events' do not). The observation's choice header and the
+// TUI's grid view both read it.
+RunScreenKind grid_kind(const PendingDeckChoice& choice);
+
+// What the relic icons show out of a fight (relic_icon's context): Du-Vu
+// Doll's curses in the master deck, and whether this room had a fight.
+RelicIconContext run_relic_icon_context(const RunState& run);
 static_assert(static_cast<int>(RunScreenKind::Duplicate) + 1 == kNumRunScreenKinds,
               "kNumRunScreenKinds is out of step with RunScreenKind");
 static_assert(CombatEnv::kChoiceKindScale == kNumChoiceKinds + kNumRunScreenKinds,

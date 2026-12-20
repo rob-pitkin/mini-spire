@@ -15,6 +15,7 @@ add_library(minispire
   src/action.cc
   src/combat_state.cc
   src/combat_env.cc
+  src/combat_view.cc
   src/enemy.cc
   src/encounter.cc
   src/event.cc
@@ -22,6 +23,7 @@ add_library(minispire
   src/neow.cc
   src/run_loop.cc
   src/run_obs.cc
+  src/run_view.cc
   src/run_env.cc
   src/potion.cc
   src/relic.cc
@@ -94,6 +96,7 @@ if(MINISPIRE_BUILD_TESTS AND NOT SKBUILD)
     tests/test_pile_costs.cc
     tests/test_queued_cards.cc
     tests/test_mask_buffer.cc
+    tests/test_run_view.cc
     tests/test_path_choice.cc
     tests/test_rest_site.cc
     tests/test_relic_potion.cc
