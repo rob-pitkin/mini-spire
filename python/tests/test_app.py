@@ -122,7 +122,7 @@ async def test_targeting_is_two_phase_and_cancellable():
     env, _ = make_two_enemy_env()
     app = MinispireApp(log=False, env=env)
     async with app.run_test() as pilot:
-        assert len(screen.living_enemy_slots(app.obs)) == 2
+        assert len(screen.living_enemy_slots(app.env)) == 2
         hand = app.env.state_piles().hand
         targeted = [
             i for i, position in enumerate(app._action_map)

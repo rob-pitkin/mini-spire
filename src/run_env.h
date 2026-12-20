@@ -88,6 +88,7 @@ class RunEnv {
   // std::logic_error when the run is not in a fight: run.combat then holds
   // the last fight, and reading it would draw a fight that has ended.
   StatePiles state_piles() const { return minispire::state_piles(fight()); }
+  FightView fight_view() const { return minispire::fight_view(fight()); }
   ChoiceView choice_view() const { return minispire::choice_view(fight()); }
   std::vector<int> enemy_max_hps() const {
     return minispire::enemy_max_hps(fight());

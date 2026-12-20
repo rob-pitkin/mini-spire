@@ -197,6 +197,27 @@ Each step is one commit, tested on built states, never on a random draw.
 The text (§6) is a separate task, done alongside, and screens pick up each
 description as it lands.
 
+### 9.1 Step 2's questions (ruled by Rob, 2026-12-19: Q7–Q9 each as proposed)
+
+- **Q7. A run before its screens exist.** After step 2 a run opens on Neow,
+  whose screen is step 3's. Proposed: a plain fallback screen that lists the
+  screen on top's buttons by name (from its view), numbered, greyed where
+  their action is -1. A run can then be played end to end from step 2, and
+  each later step replaces one fallback with the real screen. The coverage
+  rule (§4.2) means the fallback can always reach every legal action.
+- **Q8. The potion belt's keys.** StS: click a potion, then Drink or Discard
+  in a small menu, then a target if it needs one. Proposed, on the main tab,
+  in and out of a fight: `b` opens the belt; a digit picks a potion; a small
+  menu offers `1` drink and `2` discard, greyed when the action is -1; a
+  potion that needs a target asks for one as a card does; Escape backs out
+  one level. Letters are taken by the tabs and `q`, so the menu uses digits.
+- **Q9. One key for each screen's way out.** The choice screen's "(s) skip"
+  has no handler today (§11). Proposed: `s` takes the screen's way out,
+  whichever it has: skip or done on a fight's choice, skip on a card reward,
+  proceed past potions, leave the shop, a campfire with nothing usable, or a
+  closed chest, and cancel a service grid. Shown on the footer only when the
+  action is legal.
+
 ## 10. Rulings
 
 Ruled by Rob, 2026-12-19: Q1–Q6 each as recommended.
@@ -282,3 +303,36 @@ Found while building, for step 2:
   so the reward view has no row for them. A human sees "15 Gold" on the
   reward screen. Showing what was taken needs the engine to record it; a
   question for step 4.
+
+### Step 2, first half (2026-12-19): the fight board by name
+
+Building step 2 found the fight board's own observation offsets had drifted
+(Q4). screen.py read the player's statuses from float 5, but the player block
+has 9 base floats since the counters and gold were added. So floats 5–8 (two
+counters, the cards-played count, gold) showed as Vulnerable, Weak, Frail and
+Entangle, and the last four statuses were never drawn. Reproduced: one Strike
+against a Jaw Worm drew the Ironclad with "Frail(1)". The intent display also
+dropped the hit count, so 5x4 read as 5.
+
+- combat_view.h: `fight_view(state)`: the character, each enemy with its
+  statuses and intent, and the turn, by name. `enemy_intent()` is the intent
+  logic lifted out of `write_obs`, which now writes its eight floats from it,
+  so the screen and the observation share one implementation. The three
+  status order tables moved here from combat_env.cc for the same reason.
+- combat_view.h: `belt_view(potions, mask)`: each potion's discard and drink
+  actions, from the env's own mask. `CombatEnv::belt()` and the run's header
+  both call it.
+- `CombatEnv::fight_view()`, `CombatEnv::belt()`, `RunEnv::fight_view()`,
+  bound with the view structs.
+- screen.py: the board, the end screen and `living_enemy_slots` read the
+  fight view. Every observation offset in it is gone (`CHAR_*`, `ENEMY_*`,
+  `TURN_NUMBER`, the status slices). The intent shows "5x4". The end screen
+  shows Smoke Bomb's escape as an escape, not a loss.
+
+Tests: tests/test_fight_view.cc (5): the view equals the observation, field
+by field, over 45 random fights across the three pools; a played card is not
+a debuff; an enemy's statuses and intent; a dead enemy keeps its slot; the
+belt's targets. Python: a played card is not Frail, a run's gold is not
+Entangle, the turn on screen is the engine's, the hit count, and the escape.
+C++ 1910/1910, pytest 232/232. Six C++ mutations and four Python, all
+caught; the escape mutation only after its test was added.

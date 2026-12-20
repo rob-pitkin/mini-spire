@@ -31,7 +31,7 @@ def _sink() -> Console:
 
 def test_build_functions_return_renderables():
     env, obs = _env()
-    assert isinstance(screen.build_fight(obs, env), Panel)
+    assert isinstance(screen.build_fight(env), Panel)
     piles_panel, pile_count = screen.build_piles(env)
     assert isinstance(piles_panel, Panel)
     assert isinstance(pile_count, int)
@@ -47,7 +47,7 @@ def test_render_fight_still_draws():
     # had no callers left and went with the loop.
     env, obs = _env()
     console = _sink()
-    screen.render_fight(console, obs, env)
+    screen.render_fight(console, env)
     assert console.file.getvalue().strip() != ""
 
 

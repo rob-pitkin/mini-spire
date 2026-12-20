@@ -63,6 +63,21 @@ def test_intent_attack_ascii():
     assert "⚔" not in t.plain
 
 
+def test_intent_shows_the_hit_count():
+    # StS draws a multi-hit attack as damage per hit x hits (bosses.md §5).
+    # The board used to drop the count, so 5x4 read as 5.
+    t = intent_text(
+        is_attacking=True, attack_damage=5, hits=4, is_blocking=False,
+        is_buffing=False, ascii_only=False,
+    )
+    assert "5x4" in t.plain
+    one = intent_text(
+        is_attacking=True, attack_damage=11, hits=1, is_blocking=False,
+        is_buffing=False, ascii_only=True,
+    )
+    assert ">>11<<" in one.plain
+
+
 def test_intent_compound_attack_and_block():
     t = intent_text(
         is_attacking=True, attack_damage=7, is_blocking=True,
@@ -170,16 +185,16 @@ def test_every_starter_copy_is_playable_on_turn_one():
 
 
 def test_living_enemy_slots_single_enemy():
-    _env, obs = make_single_enemy_env()
+    env, _obs = make_single_enemy_env()
     # The fixture is exactly one living enemy in slot 0.
-    assert screen.living_enemy_slots(obs) == [0]
+    assert screen.living_enemy_slots(env) == [0]
 
 
 def test_resolve_play_action_auto_targets_the_single_enemy():
     """With one living enemy no card prompts for a target: every copy resolves
     to its own (card, cost) play at slot 0, and the engine agrees it is legal."""
-    env, obs = make_single_enemy_env()
-    living = screen.living_enemy_slots(obs)
+    env, _obs = make_single_enemy_env()
+    living = screen.living_enemy_slots(env)
     assert living == [0]
     hand = env.state_piles().hand
     for position in range(len(hand)):
@@ -194,8 +209,8 @@ def test_resolve_play_action_auto_targets_the_single_enemy():
 def test_resolve_untargeted_card_uses_slot_zero():
     # A deck of Defends, so every copy in hand is untargeted whatever is dealt.
     env = MinispireEnv(deck=[_core.CardId.Defend] * 10)
-    obs, _ = env.reset(seed=0)
-    living = screen.living_enemy_slots(obs)
+    env.reset(seed=0)
+    living = screen.living_enemy_slots(env)
     for position in range(len(env.state_piles().hand)):
         action = resolve_play_action(env, position, living)
         assert action is not None
@@ -208,7 +223,7 @@ def test_resolved_action_steps_without_error():
     env, obs = make_single_enemy_env()
     # Play the first copy in hand via the same path the TUI uses. No starter
     # card ends a Jaw Worm fight on its own.
-    action = resolve_play_action(env, 0, screen.living_enemy_slots(obs))
+    action = resolve_play_action(env, 0, screen.living_enemy_slots(env))
     obs2, _r, term, trunc, _info = env.step(action)
     assert obs2.shape == (MinispireEnv.OBS_SIZE,)
     assert not (term or trunc)  # one Strike doesn't end the fight

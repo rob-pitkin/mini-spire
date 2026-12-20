@@ -1,14 +1,19 @@
 """rich-based screen rendering for the Mini-Spire TUI.
 
-Reads the observation vector (per ROB-40 layout), action mask, and
-state_piles to render the fight. Pure rendering — no input handling.
+Reads the env's named views (fight_view, choice_view, state_piles) to render
+the fight. Pure rendering — no input handling.
+
+The fight board used to be read from the observation with offsets kept here,
+and they drifted: the player-status slice started 4 floats early once the
+player block grew from 5 base floats to 9, so a played card showed as Frail
+and a run's gold as Entangle. The views name every value instead
+(run-tui.md Q4), and a C++ test pins them to the observation.
 """
 from __future__ import annotations
 
 import functools
 import itertools
 
-import numpy as np
 from rich.console import Console, Group
 from rich.panel import Panel
 from rich.table import Table
@@ -18,73 +23,14 @@ from minispire import _core
 from minispire.render import avatars, sprites
 from minispire.render.intent import intent_text
 
-# --- Observation layout (ROB-40 + ROB-59 multi-enemy) ----------------------
-# Indices into the obs vector. Player block + status, then kMaxEnemies enemy
-# blocks of ENEMY_STRIDE floats, then pile counts, then turn (last slot).
-CHAR_HP = 0
-CHAR_MAX_HP = 1
-CHAR_BLOCK = 2
-CHAR_ENERGY = 3
-CHAR_ENERGY_PER_TURN = 4
-# Layout sizes are read from the engine (single source of truth) so they track
-# obs changes as statuses/cards are added — never hardcode the stride.
-_NUM_STATUS = _core.CombatEnv.PLAYER_STATUS_SIZE
-_NUM_ENEMY_STATUS = _core.CombatEnv.ENEMY_STATUS_SIZE
 MAX_ENEMIES = _core.CombatEnv.MAX_ENEMIES
 
-CHAR_STATUS = slice(5, 5 + _NUM_STATUS)  # per-status stacks (V/W/S/D/Frail/Ritual)
 
-# Enemy blocks start after the player block; each is ENEMY_STRIDE floats:
-#   +0 is_alive, +1 hp, +2 block, then status(_NUM_STATUS), then
-#   intent(ENEMY_INTENT_SIZE), then a one-hot over the enemy kinds.
-ENEMY_BASE = _core.CombatEnv.PLAYER_OBS_SIZE
-ENEMY_STRIDE = _core.CombatEnv.ENEMY_OBS_STRIDE
-ENEMY_OFF_IS_ALIVE = 0
-ENEMY_OFF_HP = 1
-ENEMY_OFF_BLOCK = 2
-ENEMY_OFF_STATUS = slice(3, 3 + _NUM_ENEMY_STATUS)
-_INTENT = 3 + _NUM_ENEMY_STATUS  # intent block start
-ENEMY_OFF_INTENT_IS_ATTACKING = _INTENT + 0
-ENEMY_OFF_INTENT_ATTACK_DAMAGE = _INTENT + 1
-ENEMY_OFF_INTENT_IS_BLOCKING = _INTENT + 2
-ENEMY_OFF_INTENT_IS_BUFFING = _INTENT + 3
-ENEMY_OFF_INTENT_IS_DEBUFFING = _INTENT + 4
-ENEMY_OFF_INTENT_IS_ESCAPING = _INTENT + 5
-ENEMY_OFF_INTENT_IS_SPLITTING = _INTENT + 6
-
-# Turn number is the last obs slot.
-# NOT OBS_SIZE - 1. The choice block sits after the turn float, so that
-# computed index read a choice-channel value — zero unless a choice happened to
-# be pending — and the turn counter never moved. Read the engine's constant.
-TURN_NUMBER = _core.CombatEnv.TURN_OBS_INDEX
+def living_enemy_slots(env) -> list[int]:
+    """Slot indices of living enemies, in slot order."""
+    return [e.slot for e in env.fight_view().enemies if e.alive]
 
 
-def enemy_base(slot: int) -> int:
-    """Obs index where enemy `slot`'s block begins."""
-    return ENEMY_BASE + slot * ENEMY_STRIDE
-
-
-def living_enemy_slots(obs) -> list[int]:
-    """Slot indices of living enemies (is_alive flag set), in slot order."""
-    return [
-        s
-        for s in range(MAX_ENEMIES)
-        if obs[enemy_base(s) + ENEMY_OFF_IS_ALIVE] > 0.5
-    ]
-
-# Status names in obs order, derived from the engine enums (ROB-78/79): the obs
-# status block is [debuffs then powers], and each enum is declared in obs order
-# (kObsDebuffOrder / kObsPowerOrder), so the enum member order IS the obs order.
-# Excludes the None sentinels. Deriving this means a new status can't desync the
-# labels from the obs.
-_DEBUFF_NAMES = [d for d in _core.Debuff.__members__ if d != "None"]
-_POWER_NAMES = [p for p in _core.Power.__members__ if p != "None"]
-# The player block carries every power; the enemy block only the enemy-relevant
-# prefix (Stage 4a), so the two blocks need different label lists.
-STATUS_NAMES = _DEBUFF_NAMES + _POWER_NAMES
-ENEMY_STATUS_NAMES = (
-    _DEBUFF_NAMES + _POWER_NAMES[: _core.CombatEnv.NUM_ENEMY_POWERS]
-)
 STATUS_COLORS = {
     "Vulnerable": "orange3",
     "Weak": "purple",
@@ -149,25 +95,15 @@ def format_hp_bar(hp: int, max_hp: int, width: int = HP_BAR_WIDTH) -> Text:
     return bar
 
 
-def _status_line(
-    obs: np.ndarray, status_slice: slice, names: list[str] | None = None
-) -> Text:
-    """Build a colored status-effects line. Empty Text if no statuses.
-
-    `names` labels the block: the player block carries every power, an enemy
-    block only the enemy-relevant prefix (Stage 4a).
-    """
-    stacks = obs[status_slice]
+def _status_line(debuffs, powers) -> Text:
+    """Build a colored status-effects line from a view's stacks, debuffs
+    first, in the observation's order. Empty Text if there are none."""
     out = Text()
-    first = True
-    for name, value in zip(names or STATUS_NAMES, stacks):
-        n = int(value)
-        if n <= 0:
-            continue
-        if not first:
+    for i, stack in enumerate(list(debuffs) + list(powers)):
+        if i > 0:
             out.append("  ")
-        first = False
-        out.append(f"{name}({n})", style=STATUS_COLORS.get(name, "white"))
+        name = stack.id.name
+        out.append(f"{name}({stack.stacks})", style=STATUS_COLORS.get(name, "white"))
     return out
 
 
@@ -214,10 +150,8 @@ def _entity_block(
     hp: int,
     max_hp: int,
     block: int,
-    obs: np.ndarray,
-    status_slice: slice,
+    status: Text,
     extra_lines: list[Text] | None = None,
-    status_names: list[str] | None = None,
     ascii_only: bool = False,
 ) -> Group:
     """Render one entity: avatar, name, HP bar, block, plus extra lines."""
@@ -236,7 +170,6 @@ def _entity_block(
         blk.append(f"  {block}", style="white")
         lines.append(blk)
 
-    status = _status_line(obs, status_slice, status_names)
     if status.plain:
         lines.append(status)
 
@@ -246,78 +179,58 @@ def _entity_block(
     return Group(*lines)
 
 
-def _enemy_status_slice(slot: int) -> slice:
-    """Obs slice for enemy `slot`'s status block (V/W/S/D)."""
-    base = enemy_base(slot)
-    return slice(base + ENEMY_OFF_STATUS.start, base + ENEMY_OFF_STATUS.stop)
-
-
-def build_fight(
-    obs: np.ndarray,
-    env,
-    *,
-    ascii_only: bool = False,
-) -> Panel:
-    """Build the main fight panel from the obs vector, without drawing it.
-
-    `env` is the live env (for enemy max HP, which the obs intentionally omits).
+def build_fight(env, *, ascii_only: bool = False) -> Panel:
+    """Build the main fight panel from the env's fight view, without drawing
+    it.
 
     Split from render_fight (ROB-83) so the same renderable can be printed to a
-    Console by the print-and-prompt loop OR returned from a Textual widget's
-    render(). Textual draws Rich renderables natively, so the migration reuses
-    this code rather than reimplementing it — but only once "build it" stopped
-    being fused to "print it".
+    Console OR returned from a Textual widget's render(). Textual draws Rich
+    renderables natively, so the migration reuses this code rather than
+    reimplementing it.
     """
-    turn = int(obs[TURN_NUMBER])
-    max_hps = env.enemy_max_hps()
-    kinds = env.enemy_kinds()  # per-slot EnemyKind (ROB-79)
+    view = env.fight_view()
+    c = view.character
 
-    # Character column.
     char = _entity_block(
         "IRONCLAD",
         "IRONCLAD",
-        int(obs[CHAR_HP]),
-        int(obs[CHAR_MAX_HP]),
-        int(obs[CHAR_BLOCK]),
-        obs,
-        CHAR_STATUS,
-        extra_lines=[
-            Text("NRG ").append_text(
-                _energy_pips(int(obs[CHAR_ENERGY]), int(obs[CHAR_ENERGY_PER_TURN]))
-            )
-        ],
+        c.hp,
+        c.max_hp,
+        c.block,
+        _status_line(c.debuffs, c.powers),
+        extra_lines=[Text("NRG ").append_text(_energy_pips(c.energy, c.energy_per_turn))],
         ascii_only=ascii_only,
     )
 
     # One column per living enemy, labeled with its real per-slot name (ROB-79).
     enemy_columns: list[Group] = []
-    for slot in living_enemy_slots(obs):
-        base = enemy_base(slot)
-        kind = kinds[slot]
+    for e in view.enemies:
+        if not e.alive:
+            continue
+        i = e.intent
         intent = Text("Intent: ")
         intent.append_text(
             intent_text(
-                is_attacking=bool(obs[base + ENEMY_OFF_INTENT_IS_ATTACKING]),
-                attack_damage=int(obs[base + ENEMY_OFF_INTENT_ATTACK_DAMAGE]),
-                is_blocking=bool(obs[base + ENEMY_OFF_INTENT_IS_BLOCKING]),
-                is_buffing=bool(obs[base + ENEMY_OFF_INTENT_IS_BUFFING]),
-                is_debuffing=bool(obs[base + ENEMY_OFF_INTENT_IS_DEBUFFING]),
-                is_escaping=bool(obs[base + ENEMY_OFF_INTENT_IS_ESCAPING]),
-                is_splitting=bool(obs[base + ENEMY_OFF_INTENT_IS_SPLITTING]),
+                is_attacking=i.attacking,
+                attack_damage=i.damage,
+                hits=i.hits,
+                is_blocking=i.blocking,
+                is_buffing=i.buffing,
+                is_debuffing=i.debuffing,
+                is_escaping=i.escaping,
+                is_splitting=i.splitting,
                 ascii_only=ascii_only,
             )
         )
         enemy_columns.append(
             _entity_block(
-                f"[{slot}] {_core.enemy_name(kind).upper()}",
-                avatars.avatar_key(kind),
-                int(obs[base + ENEMY_OFF_HP]),
-                int(max_hps[slot]) if slot < len(max_hps) else int(obs[base + ENEMY_OFF_HP]),
-                int(obs[base + ENEMY_OFF_BLOCK]),
-                obs,
-                _enemy_status_slice(slot),
+                f"[{e.slot}] {_core.enemy_name(e.kind).upper()}",
+                avatars.avatar_key(e.kind),
+                e.hp,
+                e.max_hp,
+                e.block,
+                _status_line(e.debuffs, e.powers),
                 extra_lines=[intent],
-                status_names=ENEMY_STATUS_NAMES,
                 ascii_only=ascii_only,
             )
         )
@@ -329,22 +242,16 @@ def build_fight(
     grid.add_row(char, *enemy_columns)
 
     return Panel(
-        grid, title=f"MINI-SPIRE  ·  Turn {turn}", border_style="bright_blue"
+        grid, title=f"MINI-SPIRE  ·  Turn {view.turn}", border_style="bright_blue"
     )
 
 
-def render_fight(
-    console: Console,
-    obs: np.ndarray,
-    env,
-    *,
-    ascii_only: bool = False,
-) -> None:
-    """Clear the screen and draw the fight panel. Used by the print-and-prompt
-    loop; the Textual widgets call build_fight() and return the panel instead.
+def render_fight(console: Console, env, *, ascii_only: bool = False) -> None:
+    """Clear the screen and draw the fight panel. Used by the policy viewer;
+    the Textual widgets call build_fight() and return the panel instead.
     """
     console.clear()
-    console.print(build_fight(obs, env, ascii_only=ascii_only))
+    console.print(build_fight(env, ascii_only=ascii_only))
 
 
 def copy_playable(env, mask, hand_index: int) -> bool:
@@ -671,39 +578,36 @@ def build_piles(env, *, focus: int | None = None) -> tuple[Panel, int]:
     return Panel(body, title="PILES", border_style="grey50"), boxed
 
 
-def build_end_screen(
-    obs: np.ndarray, env, outcome, log_path: str | None
-) -> Panel:
+def build_end_screen(env, outcome, log_path: str | None) -> Panel:
     """Build the end-of-fight screen.
 
     Split out (ROB-86) because the Textual app exited the instant the fight
     ended, and Textual tears the screen down on exit — so a player who won saw
     their terminal prompt, not a result. The app now renders this and waits for
     a keypress, which is what the print-and-prompt loop did all along.
-    """
-    won = outcome == _core.Outcome.Won
-    banner = Text(
-        "*** YOU WIN ***" if won else "*** YOU LOSE ***",
-        style="bold green" if won else "bold red",
-        justify="center",
-    )
 
-    char_hp = max(int(obs[CHAR_HP]), 0)
-    max_hps = env.enemy_max_hps()
-    kinds = env.enemy_kinds()
+    Smoke Bomb's escape is its own result. It used to render as a loss, since
+    every outcome but Won did.
+    """
+    banners = {
+        _core.Outcome.Won: ("*** YOU WIN ***", "bold green"),
+        _core.Outcome.Escaped: ("*** YOU ESCAPED ***", "bold yellow"),
+    }
+    words, style = banners.get(outcome, ("*** YOU LOSE ***", "bold red"))
+    banner = Text(words, style=style, justify="center")
+
+    view = env.fight_view()
+    c = view.character
     summary = Text()
-    summary.append(f"\nIRONCLAD  HP {char_hp}/{int(obs[CHAR_MAX_HP])}\n", style="white")
-    living = living_enemy_slots(obs)
+    summary.append(f"\nIRONCLAD  HP {max(c.hp, 0)}/{c.max_hp}\n", style="white")
+    living = [e for e in view.enemies if e.alive]
     if living:
-        for slot in living:
-            base = enemy_base(slot)
-            hp = max(int(obs[base + ENEMY_OFF_HP]), 0)
-            mx = int(max_hps[slot]) if slot < len(max_hps) else hp
-            name = _core.enemy_name(kinds[slot]).upper()
-            summary.append(f"{name}  HP {hp}/{mx}\n", style="white")
+        for e in living:
+            name = _core.enemy_name(e.kind).upper()
+            summary.append(f"{name}  HP {max(e.hp, 0)}/{e.max_hp}\n", style="white")
     else:
         summary.append("All enemies defeated.\n", style="white")
-    summary.append(f"\nCombat lasted {int(obs[TURN_NUMBER])} turns.\n", style="white")
+    summary.append(f"\nCombat lasted {view.turn} turns.\n", style="white")
     if log_path:
         summary.append(f"Trajectory saved to {log_path}\n", style="dim")
 
@@ -712,9 +616,7 @@ def build_end_screen(
     )
 
 
-def render_end_screen(
-    console: Console, obs: np.ndarray, env, outcome, log_path: str | None
-) -> None:
+def render_end_screen(console: Console, env, outcome, log_path: str | None) -> None:
     """Draw the end screen. Used by the policy viewer, which is not interactive."""
     console.clear()
-    console.print(build_end_screen(obs, env, outcome, log_path))
+    console.print(build_end_screen(env, outcome, log_path))

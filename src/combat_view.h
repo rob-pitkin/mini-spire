@@ -5,12 +5,16 @@
 // share one implementation, and the TUI's fight screen is handed either env.
 // Not called per training step; allocation is acceptable.
 
+#include <array>
+#include <cstdint>
 #include <unordered_map>
 #include <vector>
 
 #include "card.h"
 #include "combat_state.h"
+#include "potion.h"
 #include "relic.h"
+#include "status_effect.h"
 
 namespace minispire {
 
@@ -78,6 +82,135 @@ struct ChoiceView {
   // Exhume target, an Armaments pick — rather than the cheapest copy in hand.
   std::vector<int> option_costs;
 };
+
+// Per-entity status block = [debuffs then powers] (ROB-78). Each order array
+// must list every real value of its enum (excluding the None sentinel) and
+// match its count (static_asserts below).
+inline constexpr std::array<Debuff, kNumDebuffs> kObsDebuffOrder = {
+    Debuff::Vulnerable, Debuff::Weak,    Debuff::Frail,     Debuff::Entangle,
+    Debuff::NoDraw,     Debuff::NoBlock, Debuff::Confusion,
+};
+static_assert(kObsDebuffOrder.size() == kNumDebuffs,
+              "kObsDebuffOrder must list every debuff");
+// Per-entity power orders (Stage 4a): the player block lists EVERY power, the
+// enemy block only the enemy-relevant prefix — player powers would be 15
+// always-zero floats in each of the 5 enemy slots. Both arrays must match the
+// Power enum's declaration order (static_asserts below).
+inline constexpr std::array<Power, kNumEnemyPowers> kObsEnemyPowerOrder = {
+    Power::Strength,    Power::Dexterity, Power::Ritual,
+    Power::Metallicize, Power::Enrage,    Power::Artifact,
+    Power::Shackled,    Power::ModeShift, Power::SharpHide,
+};
+static_assert(kObsEnemyPowerOrder.size() == kNumEnemyPowers,
+              "kObsEnemyPowerOrder must list every enemy power");
+inline constexpr std::array<Power, kNumPlayerPowers> kObsPlayerPowerOrder = {
+    Power::Strength,     Power::Dexterity,     Power::Ritual,
+    Power::Metallicize,  Power::Enrage,        Power::Artifact,
+    Power::Shackled,     Power::ModeShift,     Power::SharpHide,
+    Power::DemonForm,    Power::Combust,       Power::FeelNoPain,
+    Power::DarkEmbrace,  Power::Evolve,        Power::FireBreathing,
+    Power::Rupture,      Power::Juggernaut,    Power::Rage,
+    Power::FlameBarrier, Power::Brutality,     Power::Berserk,
+    Power::Corruption,   Power::Barricade,     Power::DoubleTap,
+    Power::Vigor,        Power::Thorns,        Power::PlatedArmor,
+    Power::Intangible,   Power::Buffer,        Power::PenNibCharge,
+    Power::Magnetism,    Power::Panache,       Power::SadisticNature,
+    Power::Mayhem,       Power::StrengthDown,  Power::NextTurnBlock,
+    Power::Regen,        Power::DexterityDown, Power::Duplication,
+};
+static_assert(kObsPlayerPowerOrder.size() == kNumPlayerPowers,
+              "kObsPlayerPowerOrder must list every power");
+// The enemy order must be a prefix of the player order (the Power enum's
+// layout contract) so a stack means the same thing in both blocks.
+static_assert(kObsEnemyPowerOrder[kNumEnemyPowers - 1] ==
+                  kObsPlayerPowerOrder[kNumEnemyPowers - 1],
+              "enemy power order must prefix the player power order");
+
+// An enemy's intent as StS draws it, and as the observation carries it
+// (combat_env.cc writes these fields). Zero for a dead enemy or one with no
+// move primed yet.
+struct IntentView {
+  bool attacking = false;
+  // The damage drawn per hit: the enemy's Strength and Weak and the player's
+  // Vulnerable applied.
+  int damage = 0;
+  int hits = 0;  // "5x4": 0 when not attacking
+  bool blocking = false;
+  // Buff and debuff are separate icons (ROB-96): Red Louse's Grow strengthens
+  // itself, Green Louse's Spit Web weakens the player.
+  bool buffing = false;
+  bool debuffing = false;
+  bool escaping = false;
+  bool splitting = false;
+};
+IntentView enemy_intent(const CombatState& state, const Enemy& enemy);
+
+struct DebuffStack {
+  Debuff id = Debuff::None;
+  int stacks = 0;
+};
+struct PowerStack {
+  Power id = Power::None;
+  int stacks = 0;
+};
+
+// The fight board, for the TUI (run-tui.md Q4): what the observation's player
+// and enemy blocks hold, by name. Statuses with no stacks are left out, in the
+// observation's order; an enemy lists only the enemy powers, as its block does.
+struct CharacterView {
+  int hp = 0;
+  int max_hp = 0;
+  int block = 0;
+  int energy = 0;
+  int energy_per_turn = 0;
+  std::vector<DebuffStack> debuffs;
+  std::vector<PowerStack> powers;
+};
+struct EnemyView {
+  int slot = 0;
+  EnemyKind kind = EnemyKind::JawWorm;
+  bool alive = false;
+  int hp = 0;
+  int max_hp = 0;
+  int block = 0;
+  std::vector<DebuffStack> debuffs;
+  std::vector<PowerStack> powers;
+  IntentView intent;
+};
+struct FightView {
+  CharacterView character;
+  std::vector<EnemyView> enemies;  // every slot the fight has, dead included
+  int turn = 0;
+};
+FightView fight_view(const CombatState& state);
+
+// No action at any enemy slot.
+inline constexpr std::array<int, kMaxEnemies> kNoTargetActions = [] {
+  std::array<int, kMaxEnemies> a{};
+  for (int& x : a) x = -1;
+  return a;
+}();
+
+struct RelicSlotView {
+  RelicId id = RelicId::BurningBlood;
+  // relic_icon's value: the number drawn on it, -1 greyed out, 0 nothing.
+  int icon = 0;
+};
+
+// One potion on the belt, in slot order (run-tui.md Q8).
+struct PotionSlotView {
+  PotionId id = PotionId::BloodPotion;
+  int discard_action = -1;
+  // Drinking it at each enemy slot, -1 where it cannot be drunk. Out of a
+  // fight, and for a potion that targets no enemy, only slot 0 is ever set.
+  // Defaults to -1, not 0: 0 is a real action index.
+  std::array<int, kMaxEnemies> drink_actions = kNoTargetActions;
+};
+
+// The belt's buttons, each action set where `mask` (kTotalActions bytes, the
+// env's own) says it is legal: discard, and drink at each target.
+std::vector<PotionSlotView> belt_view(const std::vector<PotionId>& potions,
+                                      const uint8_t* mask);
 
 StatePiles state_piles(const CombatState& state);
 ChoiceView choice_view(const CombatState& state);

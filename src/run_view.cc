@@ -17,6 +17,7 @@ class Legal {
   }
   // `action` if it is legal now, else -1.
   int operator()(int action) const { return mask_[action] ? action : -1; }
+  const uint8_t* mask() const { return mask_.data(); }
 
  private:
   std::vector<uint8_t> mask_;
@@ -25,23 +26,6 @@ class Legal {
 int card_select(CardId id) {
   return encode_action(ActionBlock::CardSelect, static_cast<int>(id), 0,
                        printed_cost_column(id));
-}
-
-std::vector<PotionSlotView> belt(const std::vector<PotionId>& potions,
-                                 const Legal& legal) {
-  std::vector<PotionSlotView> out;
-  for (PotionId id : potions) {
-    PotionSlotView slot;
-    slot.id = id;
-    const int p = static_cast<int>(id);
-    slot.discard_action = legal(encode_action(ActionBlock::PotionDiscard, p));
-    for (int target = 0; target < kMaxEnemies; ++target) {
-      slot.drink_actions[target] =
-          legal(encode_action(ActionBlock::PotionUse, p, target));
-    }
-    out.push_back(slot);
-  }
-  return out;
 }
 
 std::vector<RelicSlotView> relic_slots(const std::vector<HeldRelic>& relics,
@@ -66,14 +50,14 @@ HeaderView header(const RunState& run, const Legal& legal) {
     h.max_hp = fight.character.max_hp;
     h.gold = fight.gold;
     h.potion_slots = fight.potion_slots;
-    h.potions = belt(fight.potions, legal);
+    h.potions = belt_view(fight.potions, legal.mask());
     h.relics = relic_slots(fight.relics, combat_relic_icon_context(fight));
   } else {
     h.hp = run.hp;
     h.max_hp = run.max_hp;
     h.gold = run.gold;
     h.potion_slots = run.potion_slots;
-    h.potions = belt(run.potions, legal);
+    h.potions = belt_view(run.potions, legal.mask());
     h.relics = relic_slots(run.relics, run_relic_icon_context(run));
   }
   return h;

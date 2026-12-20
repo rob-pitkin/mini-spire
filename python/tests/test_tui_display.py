@@ -6,39 +6,74 @@ shape: a number rendered from the wrong source.
 """
 from __future__ import annotations
 
+import numpy as np
+from rich.console import Console
+
 from minispire import _core
-from minispire.env import MinispireEnv
+from minispire.env import MinispireEnv, make_single_enemy_env
 from minispire.render import screen
 
 
-def test_turn_index_is_not_the_last_obs_slot():
-    # The choice block sits AFTER the turn float, so OBS_SIZE - 1 lands inside
-    # it. The TUI computed the index that way and rendered a choice-channel
-    # value — zero unless a choice was pending — as the turn counter.
-    #
-    # Identical in shape to the kEndTurnAction bug CLAUDE.md records: a landmark
-    # that used to be last, displaced by a block appended after it.
-    assert screen.TURN_NUMBER == _core.CombatEnv.TURN_OBS_INDEX
-    assert screen.TURN_NUMBER != _core.CombatEnv.OBS_SIZE - 1
+def _board_text(env) -> str:
+    console = Console(width=200, record=True, color_system=None)
+    console.print(screen.build_fight(env))
+    return console.export_text()
+
+
+def test_the_turn_on_screen_is_the_engines():
+    # The turn float sits before the choice block, so OBS_SIZE - 1 landed
+    # inside that block, and the TUI once showed a choice-channel value as the
+    # turn. The board now reads the turn from the fight view.
+    env = MinispireEnv()
+    env.reset(seed=2)
+    for _ in range(4):
+        assert f"Turn {env.turn_number}" in _board_text(env)
+        _obs, _r, terminated, truncated, _i = env.step(_core.CombatEnv.END_TURN_ACTION)
+        if terminated or truncated:
+            break
 
 
 def test_turn_counter_actually_advances():
     # What the player sees. Ending a turn must move the number on screen.
     env = MinispireEnv()
-    obs, _ = env.reset(seed=1)
-    start = int(obs[screen.TURN_NUMBER])
-    obs, *_ = env.step(_core.CombatEnv.END_TURN_ACTION)
-    assert int(obs[screen.TURN_NUMBER]) > start
+    env.reset(seed=1)
+    start = env.fight_view().turn
+    env.step(_core.CombatEnv.END_TURN_ACTION)
+    assert env.fight_view().turn > start
+    assert f"Turn {env.fight_view().turn}" in _board_text(env)
 
 
-def test_turn_index_agrees_with_the_engine_state():
-    env = MinispireEnv()
-    obs, _ = env.reset(seed=2)
-    for _ in range(4):
-        assert int(obs[screen.TURN_NUMBER]) == env.turn_number
-        obs, _r, terminated, truncated, _i = env.step(_core.CombatEnv.END_TURN_ACTION)
-        if terminated or truncated:
+def test_a_played_card_does_not_show_as_frail():
+    # The board's player-status slice started at float 5 after the player block
+    # grew to 9 base floats, so the cards-played count (float 7) read as
+    # Frail: one Strike against a Jaw Worm showed "Frail(1)".
+    env, _obs = make_single_enemy_env(0)
+    env.step(env.play_action(0, 0))
+    assert env.fight_view().character.debuffs == []
+    assert "Frail" not in _board_text(env)
+
+
+def test_a_runs_gold_does_not_show_as_entangle():
+    # The same slice read the gold (float 8) as Entangle, which a run's fight
+    # always carries. Walk a run into its first fight and draw the board: at
+    # Neow a blessing with no drawback, so the starting 99 gold stays; then the
+    # lowest legal action on whatever screen is up. Floor 1 is a fight on every
+    # map, so the walk ends there whatever the draw.
+    env = _core.RunEnv()
+    env.reset(1)
+    for _ in range(50):
+        if env.phase == _core.Phase.Combat:
             break
+        view = env.view()
+        if view.neow is not None:
+            action = next(o.action for o in view.neow.options
+                          if o.drawback == _core.NeowDrawback.__members__["None"])
+        else:
+            action = int(np.flatnonzero(env.action_mask())[0])
+        env.step(action)
+    assert env.phase == _core.Phase.Combat
+    assert env.view().header.gold > 0
+    assert "Entangle" not in _board_text(env)
 
 
 def _play_infernal_blade(seed: int):
@@ -353,3 +388,19 @@ def test_pile_panel_prints_each_draw_pile_cost():
              .splitlines() if f"{name} " in ln]
     assert any("x1" in ln and "{0}" in ln for ln in lines), lines
     assert any("x2" in ln and "{2}" in ln for ln in lines), lines
+
+
+def _end_text(env, outcome) -> str:
+    console = Console(width=120, record=True, color_system=None)
+    console.print(screen.build_end_screen(env, outcome, None))
+    return console.export_text()
+
+
+def test_an_escape_is_not_a_loss():
+    # Smoke Bomb ends a fight with Outcome.Escaped, and the end screen showed
+    # every outcome but Won as a loss.
+    env, _obs = make_single_enemy_env(0)
+    assert "YOU ESCAPED" in _end_text(env, _core.Outcome.Escaped)
+    assert "YOU LOSE" not in _end_text(env, _core.Outcome.Escaped)
+    assert "YOU WIN" in _end_text(env, _core.Outcome.Won)
+    assert "YOU LOSE" in _end_text(env, _core.Outcome.Lost)

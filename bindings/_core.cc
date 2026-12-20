@@ -466,6 +466,44 @@ PYBIND11_MODULE(_core, m) {
       .value("ClassAttack", GenerationPool::ClassAttack)
       .value("ClassSkill", GenerationPool::ClassSkill)
       .value("ClassPower", GenerationPool::ClassPower);
+  // The fight board by name (combat_view.h; run-tui.md Q4).
+  py::class_<IntentView>(m, "IntentView")
+      .def_readonly("attacking", &IntentView::attacking)
+      .def_readonly("damage", &IntentView::damage)
+      .def_readonly("hits", &IntentView::hits)
+      .def_readonly("blocking", &IntentView::blocking)
+      .def_readonly("buffing", &IntentView::buffing)
+      .def_readonly("debuffing", &IntentView::debuffing)
+      .def_readonly("escaping", &IntentView::escaping)
+      .def_readonly("splitting", &IntentView::splitting);
+  py::class_<DebuffStack>(m, "DebuffStack")
+      .def_readonly("id", &DebuffStack::id)
+      .def_readonly("stacks", &DebuffStack::stacks);
+  py::class_<PowerStack>(m, "PowerStack")
+      .def_readonly("id", &PowerStack::id)
+      .def_readonly("stacks", &PowerStack::stacks);
+  py::class_<CharacterView>(m, "CharacterView")
+      .def_readonly("hp", &CharacterView::hp)
+      .def_readonly("max_hp", &CharacterView::max_hp)
+      .def_readonly("block", &CharacterView::block)
+      .def_readonly("energy", &CharacterView::energy)
+      .def_readonly("energy_per_turn", &CharacterView::energy_per_turn)
+      .def_readonly("debuffs", &CharacterView::debuffs)
+      .def_readonly("powers", &CharacterView::powers);
+  py::class_<EnemyView>(m, "EnemyView")
+      .def_readonly("slot", &EnemyView::slot)
+      .def_readonly("kind", &EnemyView::kind)
+      .def_readonly("alive", &EnemyView::alive)
+      .def_readonly("hp", &EnemyView::hp)
+      .def_readonly("max_hp", &EnemyView::max_hp)
+      .def_readonly("block", &EnemyView::block)
+      .def_readonly("debuffs", &EnemyView::debuffs)
+      .def_readonly("powers", &EnemyView::powers)
+      .def_readonly("intent", &EnemyView::intent);
+  py::class_<FightView>(m, "FightView")
+      .def_readonly("character", &FightView::character)
+      .def_readonly("enemies", &FightView::enemies)
+      .def_readonly("turn", &FightView::turn);
   py::class_<ChoiceView>(m, "ChoiceView")
       .def_readonly("active", &ChoiceView::active)
       .def_readonly("kind", &ChoiceView::kind)
@@ -811,6 +849,12 @@ PYBIND11_MODULE(_core, m) {
           "Apply an action. Returns (obs, reward, terminated, truncated, info).")
       .def("action_mask", &mask_view,
            "Boolean mask of legal actions (length NUM_ACTIONS).")
+      .def("fight_view", &CombatEnv::fight_view,
+           "The fight board by name: the character, each enemy with its "
+           "statuses and intent, and the turn (run-tui.md Q4).")
+      .def("belt", &CombatEnv::belt,
+           "The potion belt's buttons: each potion's discard and drink "
+           "actions, -1 where illegal (run-tui.md Q8).")
       .def("choice_view", &CombatEnv::choice_view,
            "The pending mid-card choice, if any (Stage 4c). options[i] is "
            "answered with choice_action(i). For the TUI; allocates, so not for "
@@ -1452,6 +1496,7 @@ PYBIND11_MODULE(_core, m) {
       // when the run is not in a fight.
       .def("view", &RunEnv::view)
       .def("state_piles", &RunEnv::state_piles)
+      .def("fight_view", &RunEnv::fight_view)
       .def("choice_view", &RunEnv::choice_view)
       .def("enemy_max_hps", &RunEnv::enemy_max_hps)
       .def("enemy_kinds", &RunEnv::enemy_kinds)

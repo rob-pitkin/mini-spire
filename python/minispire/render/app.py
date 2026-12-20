@@ -268,7 +268,7 @@ class MinispireApp(App):
             return
 
         position = self._action_map[index]
-        living = screen.living_enemy_slots(self.obs)
+        living = screen.living_enemy_slots(self.env)
         action = resolve_play_action(self.env, position, living)
         if action is not None:
             self._step(action)
@@ -313,16 +313,14 @@ class MinispireApp(App):
     def _redraw(self) -> None:
         if self.finished:
             self.query_one("#board", Static).update(
-                screen.build_end_screen(
-                    self.obs, self.env, self.env.outcome, self.log_path
-                )
+                screen.build_end_screen(self.env, self.env.outcome, self.log_path)
             )
             self.query_one("#panel", Static).update(Text(""))
             self.query_one("#footer", Static).update(self._footer())
             return
 
         self.query_one("#board", Static).update(
-            screen.build_fight(self.obs, self.env, ascii_only=self.ascii_only)
+            screen.build_fight(self.env, ascii_only=self.ascii_only)
         )
 
         # Focus is only meaningful for the list the keys are indexing. While

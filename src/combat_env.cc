@@ -41,61 +41,6 @@ constexpr std::array<CardId, kNumCardTypes> kObsCardOrder = make_obs_card_order(
 static_assert(kObsCardOrder.size() == kNumCardTypes,
               "kObsCardOrder must cover every card type");
 
-// Per-entity status block = [debuffs then powers] (ROB-78). Each order array
-// must list every real value of its enum (excluding the None sentinel) and match
-// its count (static_asserts below).
-constexpr std::array<Debuff, kNumDebuffs> kObsDebuffOrder = {
-    Debuff::Vulnerable,
-    Debuff::Weak,
-    Debuff::Frail,
-    Debuff::Entangle,
-    Debuff::NoDraw,
-    Debuff::NoBlock,
-    Debuff::Confusion,
-};
-static_assert(kObsDebuffOrder.size() == kNumDebuffs,
-              "kObsDebuffOrder must list every debuff");
-// Per-entity power orders (Stage 4a): the player block lists EVERY power, the
-// enemy block only the enemy-relevant prefix — player powers would be 15
-// always-zero floats in each of the 5 enemy slots. Both arrays must match the
-// Power enum's declaration order (static_asserts below).
-constexpr std::array<Power, kNumEnemyPowers> kObsEnemyPowerOrder = {
-    Power::Strength,
-    Power::Dexterity,
-    Power::Ritual,
-    Power::Metallicize,
-    Power::Enrage,
-    Power::Artifact,
-    Power::Shackled,
-    Power::ModeShift,
-    Power::SharpHide,
-};
-static_assert(kObsEnemyPowerOrder.size() == kNumEnemyPowers,
-              "kObsEnemyPowerOrder must list every enemy power");
-constexpr std::array<Power, kNumPlayerPowers> kObsPlayerPowerOrder = {
-    Power::Strength,     Power::Dexterity,     Power::Ritual,
-    Power::Metallicize,  Power::Enrage,        Power::Artifact,
-    Power::Shackled,     Power::ModeShift,     Power::SharpHide,
-    Power::DemonForm,    Power::Combust,
-    Power::FeelNoPain,   Power::DarkEmbrace,   Power::Evolve,
-    Power::FireBreathing, Power::Rupture,      Power::Juggernaut,
-    Power::Rage,         Power::FlameBarrier,  Power::Brutality,
-    Power::Berserk,      Power::Corruption,    Power::Barricade,
-    Power::DoubleTap,    Power::Vigor,         Power::Thorns,
-    Power::PlatedArmor,  Power::Intangible,    Power::Buffer,
-    Power::PenNibCharge, Power::Magnetism,     Power::Panache,
-    Power::SadisticNature, Power::Mayhem,      Power::StrengthDown,
-    Power::NextTurnBlock, Power::Regen,        Power::DexterityDown,
-    Power::Duplication,
-};
-static_assert(kObsPlayerPowerOrder.size() == kNumPlayerPowers,
-              "kObsPlayerPowerOrder must list every power");
-// The enemy order must be a prefix of the player order (the Power enum's
-// layout contract) so a stack means the same thing in both blocks.
-static_assert(kObsEnemyPowerOrder[kNumEnemyPowers - 1] ==
-                  kObsPlayerPowerOrder[kNumEnemyPowers - 1],
-              "enemy power order must prefix the player power order");
-
 template <typename Effect>
 float status_stacks(const std::unordered_map<Effect, int>& effects, Effect e) {
   auto it = effects.find(e);
@@ -249,57 +194,16 @@ void CombatEnv::write_obs(const CombatState& state, float* o) {
       o[base + kStatusOff + kNumDebuffs + i] =
           status_stacks(e.powers, kObsEnemyPowerOrder[i]);
     }
-    // Intent. last_move is primed at combat start and each enemy turn, but
-    // guard defensively (a freshly-spawned split child may not be primed yet).
-    if (e.last_move.has_value()) {
-      auto move_it = e.moves.find(*e.last_move);
-      if (move_it != e.moves.end()) {
-        const Move& m = move_it->second;
-        const bool is_attacking = m.damage > 0;
-        o[base + kIntentOff + 0] = is_attacking ? 1.0f : 0.0f;
-        // Displayed attack damage (enemy Strength/Weak + player Vulnerable
-        // factored in) — matches what the TUI shows.
-        o[base + kIntentOff + 1] =
-            is_attacking ? static_cast<float>(compute_attack_damage(
-                               m.damage, e.powers, e.debuffs, c.debuffs,
-                               /*strength_mult=*/1,
-                               player_vulnerable_multiplier(state)))
-                         : 0.0f;
-        o[base + kIntentOff + 2] = m.block > 0 ? 1.0f : 0.0f;
-
-        // Buff and debuff are SEPARATE intents (ROB-96). One flag used to mean
-        // "applies something", conflating an enemy strengthening itself with an
-        // enemy weakening the player — StS draws those as different icons, and
-        // they are exactly the moves that tell a Red Louse (Grow, +3 Strength)
-        // apart from a Green Louse (Spit Web, 2 Weak).
-        bool buffs_self = false, debuffs_player = false;
-        for (const PowerApplication& p : m.applies_powers) {
-          // A power on the actor strengthens it; one on the player is a
-          // debuff in StS terms (Lagavulin's Siphon Soul is -1 Str / -1 Dex).
-          if (p.target == Target::Enemy) {
-            buffs_self = true;
-          } else {
-            debuffs_player = true;
-          }
-        }
-        for (const DebuffApplication& d : m.applies_debuffs) {
-          if (d.target == Target::Character) debuffs_player = true;
-        }
-        // A move that shuffles a status card in reads as a debuff intent, per
-        // the same ruling: the player is told the Slimed is coming.
-        if (!m.adds_to_discard.empty()) debuffs_player = true;
-        // Inferno's Burn+ come from its BurnIncreaseAction, not a card list,
-        // and StS shows it as an attack-debuff intent.
-        if (m.upgrades_burns) debuffs_player = true;
-
-        o[base + kIntentOff + 3] = buffs_self ? 1.0f : 0.0f;
-        o[base + kIntentOff + 4] = debuffs_player ? 1.0f : 0.0f;
-        o[base + kIntentOff + 5] = m.escapes ? 1.0f : 0.0f;
-        o[base + kIntentOff + 6] = m.splits ? 1.0f : 0.0f;
-        o[base + kIntentOff + 7] =
-            is_attacking ? static_cast<float>(m.hits) : 0.0f;
-      }
-    }
+    // Intent, as the TUI draws it (enemy_intent, combat_view.h).
+    const IntentView intent = enemy_intent(state, e);
+    o[base + kIntentOff + 0] = intent.attacking ? 1.0f : 0.0f;
+    o[base + kIntentOff + 1] = static_cast<float>(intent.damage);
+    o[base + kIntentOff + 2] = intent.blocking ? 1.0f : 0.0f;
+    o[base + kIntentOff + 3] = intent.buffing ? 1.0f : 0.0f;
+    o[base + kIntentOff + 4] = intent.debuffing ? 1.0f : 0.0f;
+    o[base + kIntentOff + 5] = intent.escaping ? 1.0f : 0.0f;
+    o[base + kIntentOff + 6] = intent.splitting ? 1.0f : 0.0f;
+    o[base + kIntentOff + 7] = static_cast<float>(intent.hits);
 
     // Which enemy this is, one-hot. Identity determines the AI table, the HP
     // range and the whole move set, and it reached the observation nowhere at

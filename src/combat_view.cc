@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "action.h"  // compute_attack_damage, player_vulnerable_multiplier
+#include "enemy.h"
 #include "query.h"
 #include "turn_loop.h"
 
@@ -104,6 +106,121 @@ int choice_action(const CombatState& state, int option_index) {
   const Card& c = pc.options[option_index];
   return encode_action(ActionBlock::CardSelect, static_cast<int>(c.card_id), 0,
                        cost_column(state, c));
+}
+
+IntentView enemy_intent(const CombatState& state, const Enemy& e) {
+  IntentView intent;
+  // last_move is primed at combat start and each enemy turn, but guard
+  // defensively (a freshly-spawned split child may not be primed yet).
+  if (e.hp <= 0 || !e.last_move.has_value()) return intent;
+  const auto move_it = e.moves.find(*e.last_move);
+  if (move_it == e.moves.end()) return intent;
+  const Move& m = move_it->second;
+  intent.attacking = m.damage > 0;
+  if (intent.attacking) {
+    // Displayed attack damage: enemy Strength/Weak and player Vulnerable
+    // factored in.
+    intent.damage = compute_attack_damage(
+        m.damage, e.powers, e.debuffs, state.character.debuffs,
+        /*strength_mult=*/1, player_vulnerable_multiplier(state));
+    intent.hits = m.hits;
+  }
+  intent.blocking = m.block > 0;
+  // Buff and debuff are SEPARATE intents (ROB-96). One flag used to mean
+  // "applies something", conflating an enemy strengthening itself with an
+  // enemy weakening the player — StS draws those as different icons, and
+  // they are exactly the moves that tell a Red Louse (Grow, +3 Strength)
+  // apart from a Green Louse (Spit Web, 2 Weak).
+  for (const PowerApplication& p : m.applies_powers) {
+    // A power on the actor strengthens it; one on the player is a debuff in
+    // StS terms (Lagavulin's Siphon Soul is -1 Str / -1 Dex).
+    if (p.target == Target::Enemy) {
+      intent.buffing = true;
+    } else {
+      intent.debuffing = true;
+    }
+  }
+  for (const DebuffApplication& d : m.applies_debuffs) {
+    if (d.target == Target::Character) intent.debuffing = true;
+  }
+  // A move that shuffles a status card in reads as a debuff intent, per the
+  // same ruling: the player is told the Slimed is coming.
+  if (!m.adds_to_discard.empty()) intent.debuffing = true;
+  // Inferno's Burn+ come from its BurnIncreaseAction, not a card list, and
+  // StS shows it as an attack-debuff intent.
+  if (m.upgrades_burns) intent.debuffing = true;
+  intent.escaping = m.escapes;
+  intent.splitting = m.splits;
+  return intent;
+}
+
+namespace {
+
+template <typename Effect, std::size_t N, typename Stack>
+std::vector<Stack> stacks_of(const std::unordered_map<Effect, int>& held,
+                             const std::array<Effect, N>& order) {
+  std::vector<Stack> out;
+  for (Effect e : order) {
+    const auto it = held.find(e);
+    if (it != held.end() && it->second != 0)
+      out.push_back(Stack{e, it->second});
+  }
+  return out;
+}
+
+}  // namespace
+
+std::vector<PotionSlotView> belt_view(const std::vector<PotionId>& potions,
+                                      const uint8_t* mask) {
+  auto legal = [mask](int action) { return mask[action] ? action : -1; };
+  std::vector<PotionSlotView> out;
+  for (PotionId id : potions) {
+    PotionSlotView slot;
+    slot.id = id;
+    const int p = static_cast<int>(id);
+    slot.discard_action = legal(encode_action(ActionBlock::PotionDiscard, p));
+    for (int target = 0; target < kMaxEnemies; ++target) {
+      slot.drink_actions[target] =
+          legal(encode_action(ActionBlock::PotionUse, p, target));
+    }
+    out.push_back(slot);
+  }
+  return out;
+}
+
+FightView fight_view(const CombatState& state) {
+  FightView v;
+  const Character& c = state.character;
+  v.character.hp = c.hp;
+  v.character.max_hp = c.max_hp;
+  v.character.block = c.current_block;
+  v.character.energy = c.energy;
+  v.character.energy_per_turn = c.energy_per_turn;
+  v.character.debuffs =
+      stacks_of<Debuff, kNumDebuffs, DebuffStack>(c.debuffs, kObsDebuffOrder);
+  v.character.powers = stacks_of<Power, kNumPlayerPowers, PowerStack>(
+      c.powers, kObsPlayerPowerOrder);
+  for (int slot = 0; slot < static_cast<int>(state.enemies.size()); ++slot) {
+    const Enemy& e = state.enemies[slot];
+    EnemyView ev;
+    ev.slot = slot;
+    ev.kind = e.kind;
+    ev.max_hp = e.max_hp;
+    // A dead enemy's block is all zeros in the observation; the view says so.
+    ev.alive = e.hp > 0;
+    if (ev.alive) {
+      ev.hp = e.hp;
+      ev.block = e.current_block;
+      ev.debuffs = stacks_of<Debuff, kNumDebuffs, DebuffStack>(e.debuffs,
+                                                               kObsDebuffOrder);
+      ev.powers = stacks_of<Power, kNumEnemyPowers, PowerStack>(
+          e.powers, kObsEnemyPowerOrder);
+      ev.intent = enemy_intent(state, e);
+    }
+    v.enemies.push_back(ev);
+  }
+  v.turn = state.turn_number;
+  return v;
 }
 
 RelicIconContext combat_relic_icon_context(const CombatState& state) {

@@ -242,6 +242,12 @@ class CombatEnv {
 
   // Pile contents — for the Python TUI pile-view. Not used during training.
   StatePiles state_piles() const;
+  // The fight board and the potion belt, by name, for the TUI (run-tui.md Q4,
+  // Q8): combat_view.h's fight_view and belt_view on this env's state and mask.
+  FightView fight_view() const { return minispire::fight_view(state_); }
+  std::vector<PotionSlotView> belt() const {
+    return belt_view(state_.potions, mask_buffer_.data());
+  }
 
   // The pending mid-card choice, if any (Stage 4c). For the TUI; not called
   // per training step.

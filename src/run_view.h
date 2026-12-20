@@ -31,29 +31,6 @@
 
 namespace minispire {
 
-// No action at any enemy slot.
-inline constexpr std::array<int, kMaxEnemies> kNoTargetActions = [] {
-  std::array<int, kMaxEnemies> a{};
-  for (int& x : a) x = -1;
-  return a;
-}();
-
-struct RelicSlotView {
-  RelicId id = RelicId::BurningBlood;
-  // relic_icon's value: the number drawn on it, -1 greyed out, 0 nothing.
-  int icon = 0;
-};
-
-// One potion on the belt, in slot order.
-struct PotionSlotView {
-  PotionId id = PotionId::BloodPotion;
-  int discard_action = -1;
-  // Drinking it at each enemy slot, -1 where it cannot be drunk. Out of a
-  // fight, and for a potion that targets no enemy, only slot 0 is ever set.
-  // Defaults to -1, not 0: 0 is a real action index.
-  std::array<int, kMaxEnemies> drink_actions = kNoTargetActions;
-};
-
 // The top bar, drawn on every tab. In a fight it is the fight's: HP, gold, the
 // belt and the relics' in-fight icons, as the observation's prefix has them.
 struct HeaderView {

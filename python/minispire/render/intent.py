@@ -2,7 +2,7 @@
 
 Mirrors how STS floats an intent icon above the enemy. The displayed attack
 damage is the engine's already-modified value (Strength/Weak/Vulnerable
-applied), pulled from obs slot 17.
+applied), read from the fight view's IntentView (combat_view.h).
 
 Unicode icons by default; `--ascii-only` falls back to plain ASCII for
 terminals that misalign emoji.
@@ -24,6 +24,7 @@ def intent_text(
     is_attacking: bool,
     attack_damage: int,
     is_blocking: bool,
+    hits: int = 1,
     is_buffing: bool,
     is_debuffing: bool = False,
     is_escaping: bool = False,
@@ -43,10 +44,13 @@ def intent_text(
     parts: list[Text] = []
 
     if is_attacking:
+        # StS draws a multi-hit attack as "5x4": the damage per hit, then the
+        # hit count (bosses.md §5).
+        amount = f"{attack_damage}x{hits}" if hits > 1 else f"{attack_damage}"
         if ascii_only:
-            parts.append(Text(f">>{attack_damage}<<", style=_ATTACK_COLOR))
+            parts.append(Text(f">>{amount}<<", style=_ATTACK_COLOR))
         else:
-            parts.append(Text(f"⚔ {attack_damage}", style=_ATTACK_COLOR))
+            parts.append(Text(f"⚔ {amount}", style=_ATTACK_COLOR))
 
     if is_blocking:
         if ascii_only:

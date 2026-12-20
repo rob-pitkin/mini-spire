@@ -137,7 +137,7 @@ class MinispireEnv(gym.Env):
 
         if self._console is None:
             self._console = Console()
-        screen.render_fight(self._console, self._last_obs, self)
+        screen.render_fight(self._console, self)
         return None
 
     def action_masks(self) -> np.ndarray:
@@ -148,6 +148,18 @@ class MinispireEnv(gym.Env):
         """Return pile contents (hand/draw/discard/exhaust). For the TUI /
         inspection — not used in the training loop. See ROB-46."""
         return self._env.state_piles()
+
+    def fight_view(self):
+        """The fight board by name: the character, each enemy with its
+        statuses and intent, and the turn (run-tui.md Q4). For the TUI, which
+        drew the board from the observation with its own offsets until they
+        drifted."""
+        return self._env.fight_view()
+
+    def belt(self):
+        """The potion belt's buttons: each potion's discard and drink
+        actions, -1 where illegal (run-tui.md Q8). For the TUI."""
+        return self._env.belt()
 
     def choice_view(self):
         """Return the pending mid-card choice, if any (Stage 4c).
