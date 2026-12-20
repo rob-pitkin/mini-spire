@@ -336,3 +336,73 @@ belt's targets. Python: a played card is not Frail, a run's gold is not
 Entangle, the turn on screen is the engine's, the hit count, and the escape.
 C++ 1910/1910, pytest 232/232. Six C++ mutations and four Python, all
 caught; the escape mutation only after its test was added.
+
+### Step 2, second half (2026-12-19): the app shell
+
+- `minispire-play` plays a run; `--fight` plays one fight, and `--pool` and
+  `--deck` without it are refused, since a run has its own encounters.
+- The screen: a header (HP, gold, floor, boss, the belt, relics with their
+  icons; a single fight shows HP and the belt) and a tab bar on every tab.
+  The game tab is the only one that acts. In a run it shows the fight screen
+  in a fight, the end of the run once it is over, and otherwise the screen on
+  top as a numbered menu built from its view (Q7, render/menus.py), greyed
+  where the action is -1. The map, deck and relics tabs say which step draws
+  them; the piles tab is today's pile view, in a fight only.
+- Keys (keys.py, still pure): Tab and Shift-Tab switch tabs and no longer
+  move the highlight; `g`, `m`, `d`, `r`, `p` jump to a tab, and a tab's
+  letter on that tab goes back to the game, as `p` always toggled the piles;
+  `s` takes the screen's way out (Q9), shown on the footer only when there
+  is one; `b` opens the belt (Q8). A read-only tab ignores `s`, `b` and the
+  digits.
+- The belt (Q8): pick a potion, then `0` Drink or `1` Discard, then a target
+  when it can go at more than one enemy; Escape backs out one level. The menu
+  numbers from 0, as every list in the TUI does; the ruling's "1 drink, 2
+  discard" was written before that was checked.
+- `RunFight` gives the fight screen `RunEnv`'s fight through `MinispireEnv`'s
+  interface, so the fight screen is unchanged inside a run.
+- Minimum terminal size (§8): 100 columns by 37 rows, measured. Rows: the
+  tallest opening fight over 40 seeds of each pool, a 5-card hand, took 37
+  at every width from 70 to 120. Columns: at 100 a three-enemy board draws
+  its HP bars in full; at 80 they are cut short, though the numbers still
+  show. Below it the app says what size it needs. The screens are still
+  drawn underneath, because the hand's option map is built while drawing and
+  keys index it.
+- Run recording waits for step 7, as §9 has it: a run is not logged yet.
+- The two fight fixtures take a `potions` list, for the belt's tests.
+
+Found while building:
+- **The app hung in tests.** Textual sends a resize before `on_mount` resets
+  the env, and the board drawn then read a fight that had not started.
+  `Character` (combat_state.h) has no initialisers for HP, Max HP, energy or
+  energy per turn, so an unreset fight's energy was whatever was in memory,
+  and `_energy_pips` looped over it. The app now draws nothing before it is
+  mounted. The missing initialisers are an engine fault, logged for the
+  audit (#77), not fixed in a TUI commit.
+- **A screen can be taller than any minimum.** The hand grid is 3 cards wide,
+  so a 10-card hand needs about 14 rows more than a 5-card one, and a deck
+  grid over a 40-card deck is about 40 lines in the fallback menu. Nothing
+  scrolls, so the lower part, End Turn included, would be cut off. §8
+  assumed every screen fits. Put to Rob as Q10.
+
+Tests: python/tests/test_menus.py (7): each screen's menu and way out, on
+views built in the test, and the coverage rule through the layers the player
+uses (menus, `s`, the belt, the fight's hand, choice and End Turn) over 12
+random runs. python/tests/test_app_run.py (10): a run opens on Neow's menu
+with the header and tabs, a digit presses a button, the tabs cycle and a
+read-only tab does not act, the first fight draws the fight screen and the
+piles tab, the belt drinks without and with a target and discards, Escape
+backs out one level, `s` declines an optional choice and does nothing where
+there is no way out, and a small terminal keeps its state current. Three CLI
+tests in test_play.py. test_keys.py follows the new keys. pytest 273/273,
+C++ 1910/1910. Thirteen mutations of menus.py and app.py, all caught.
+
+### 9.2 Q10: screens taller than the terminal (2026-12-19, open)
+
+- (a) The board and panel scroll between a fixed header, tab bar and footer,
+  and moving the highlight scrolls it into view. One mechanism for every
+  long screen: a big hand, a long choice, a deck grid.
+- (b) Compact drawings for the long cases: a big hand as one line per card,
+  a long grid in columns.
+- (c) A minimum size that fits the worst case: about 51 rows for a 10-card
+  hand (37 measured for 5 cards, plus two rows of 7-line card boxes; worked
+  out, not measured), more for a deck grid over a large deck.

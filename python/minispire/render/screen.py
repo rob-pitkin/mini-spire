@@ -22,6 +22,7 @@ from rich.text import Text
 from minispire import _core
 from minispire.render import avatars, sprites
 from minispire.render.intent import intent_text
+from minispire.render.menus import pretty
 
 MAX_ENEMIES = _core.CombatEnv.MAX_ENEMIES
 
@@ -620,3 +621,130 @@ def render_end_screen(console: Console, env, outcome, log_path: str | None) -> N
     """Draw the end screen. Used by the policy viewer, which is not interactive."""
     console.clear()
     console.print(build_end_screen(env, outcome, log_path))
+
+
+# --- The run's shell (run-tui.md §4.4, step 2) -----------------------------
+
+
+def _belt_line(belt, potion_slots: int) -> Text:
+    out = Text("Potions ")
+    for i in range(max(potion_slots, len(belt))):
+        name = _core.potion_name(belt[i].id) if i < len(belt) else "empty"
+        out.append(f"[{name}]", style="magenta" if i < len(belt) else "dim")
+        out.append(" ")
+    return out
+
+
+def build_header(header) -> Text:
+    """The top bar on every tab: HP, gold, floor, the boss, the belt and the
+    relics with what each icon shows (run_view.h's HeaderView)."""
+    top = Text()
+    top.append(f"HP {header.hp}/{header.max_hp}", style="bold red")
+    top.append(f"   Gold {header.gold}", style="yellow")
+    top.append(f"   Floor {header.floor}/{header.final_floor}")
+    top.append(f"   Boss: {pretty(header.boss)}", style="bold")
+    top.append("\n")
+    top.append_text(_belt_line(header.potions, header.potion_slots))
+    if len(header.relics) > 0:
+        top.append("\nRelics ")
+        for i, r in enumerate(header.relics):
+            if i:
+                top.append(", ")
+            label = _core.relic_name(r.id)
+            if r.icon > 0:
+                label += f" ({r.icon})"
+            top.append(label, style="dim" if r.icon < 0 else "white")
+    return top
+
+
+def build_fight_header(env) -> Text:
+    """The single fight's top bar: a fight on its own has no floor, gold or
+    relics to speak of, so HP and the belt."""
+    view = env.fight_view()
+    belt = env.belt()
+    top = Text("Single fight", style="bold")
+    top.append(f"   HP {view.character.hp}/{view.character.max_hp}", style="bold red")
+    top.append("\n")
+    top.append_text(_belt_line(belt, max(len(belt), 3)))
+    return top
+
+
+#: Each tab's name as the bar shows it, and the letter that opens it
+#: (keys.TAB_KEYS).
+TAB_LABELS = {"game": "g Game", "map": "m Map", "deck": "d Deck",
+              "relics": "r Relics", "piles": "p Piles"}
+
+
+def build_tabs(tabs: list[str], current: str) -> Text:
+    out = Text()
+    for name in tabs:
+        label = f" {TAB_LABELS[name]} "
+        out.append(label, style="bold black on bright_white" if name == current else "dim")
+        out.append(" ")
+    out.append("   Tab / Shift-Tab to switch", style="dim")
+    return out
+
+
+def _numbered(i: int, label: str, *, enabled: bool, focus: int | None) -> Text:
+    mark = FOCUS_MARK if i == focus else " "
+    line = Text(f" {mark} ({i}) {label}")
+    if not enabled:
+        line.stylize("dim strike")
+    elif i == focus:
+        line.stylize(FOCUS_STYLE)
+    return line
+
+
+def build_menu_panel(menu, *, focus: int | None = None) -> Panel:
+    """A run screen without a drawing of its own yet, as a list of its
+    buttons (run-tui.md Q7). Greyed buttons cannot be pressed."""
+    body: list = [Text(note, style="cyan") for note in menu.notes]
+    if body:
+        body.append(Text(""))
+    for i, button in enumerate(menu.buttons):
+        body.append(_numbered(i, button.label, enabled=button.enabled, focus=focus))
+    if not menu.buttons:
+        body.append(Text("(nothing to choose)", style="dim"))
+    return Panel(Group(*body), title=menu.title.upper(), border_style="yellow")
+
+
+def build_belt(belt, *, focus: int | None = None) -> Panel:
+    """The belt opened with b (run-tui.md Q8): pick a potion."""
+    body = []
+    for i, slot in enumerate(belt):
+        usable = slot.discard_action >= 0 or any(a >= 0 for a in slot.drink_actions)
+        body.append(_numbered(i, _core.potion_name(slot.id), enabled=usable, focus=focus))
+    body.append(Text("\n(esc to close)", style="dim"))
+    return Panel(Group(*body), title="POTIONS", border_style="magenta")
+
+
+#: The drink-or-discard menu's two rows, numbered as every list in the TUI is.
+BELT_USE = ("Drink", "Discard")
+
+
+def build_belt_use(slot, *, focus: int | None = None) -> Panel:
+    drinkable = any(a >= 0 for a in slot.drink_actions)
+    rows = [(BELT_USE[0], drinkable), (BELT_USE[1], slot.discard_action >= 0)]
+    body = [_numbered(i, label, enabled=ok, focus=focus) for i, (label, ok) in enumerate(rows)]
+    body.append(Text("\n(esc to go back)", style="dim"))
+    return Panel(Group(*body), title=_core.potion_name(slot.id).upper(), border_style="magenta")
+
+
+def build_run_end(view) -> Panel:
+    won = view.outcome == _core.Outcome.Won
+    banner = Text(
+        "*** THE RUN IS WON ***" if won else "*** THE RUN IS OVER ***",
+        style="bold green" if won else "bold red",
+        justify="center",
+    )
+    body = Text(f"\nFloor {view.header.floor}, HP {max(view.header.hp, 0)}/{view.header.max_hp}\n")
+    return Panel(Group(banner, body), title="MINI-SPIRE", border_style="bright_blue")
+
+
+def build_placeholder(tab: str) -> Panel:
+    """A tab whose drawing comes in a later step of run-tui.md §9."""
+    step = {"map": 3, "deck": 7, "relics": 7}[tab]
+    return Panel(
+        Text(f"Not drawn yet: the {tab} tab comes in step {step} of the TUI build.", style="dim"),
+        title=tab.upper(), border_style="grey50",
+    )

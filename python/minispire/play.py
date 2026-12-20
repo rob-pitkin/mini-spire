@@ -93,10 +93,17 @@ def _load_config(path: str) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="minispire-play",
-        description="Interactive human play of a Mini-Spire combat.",
+        description="Interactive human play of a Mini-Spire run: Neow, the "
+        "map, every room and the boss. --fight plays one fight instead.",
     )
     parser.add_argument(
         "seed", nargs="?", default=None, help="RNG seed (default: 0)"
+    )
+    parser.add_argument(
+        "--fight",
+        action="store_true",
+        help="Play one fight instead of a run (for testing fights). --pool and "
+        "--deck apply to it.",
     )
     parser.add_argument(
         "--pool",
@@ -132,10 +139,13 @@ def main() -> None:
     seed = _parse_seed(str(seed_raw) if seed_raw is not None else None)
     pool = _parse_pool(pool_raw)
     deck = _parse_deck(deck_raw)
+    if not args.fight and (pool is not None or deck is not None):
+        raise SystemExit("--pool and --deck set up a single fight: add --fight")
 
     from minispire.render.app import run
 
-    sys.exit(run(seed, pool=pool, deck=deck, ascii_only=args.ascii_only))
+    sys.exit(run(seed, pool=pool, deck=deck, ascii_only=args.ascii_only,
+                 fight=args.fight))
 
 
 if __name__ == "__main__":

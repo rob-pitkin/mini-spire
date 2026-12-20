@@ -1,21 +1,26 @@
-"""Textual app for human play (ROB-83).
+"""Textual app for human play (ROB-83), a whole run since #76.
 
-Replaces the print-and-prompt loop. The reason for the framework is not this
-screen — turn-based combat is the friendliest case for print-and-prompt, since
-nothing updates concurrently — it is the v2.0.0 roadmap, which is five more
-screens with lists, prices and nested selection, plus scrolling: a pile choice
-can offer 100+ options and a print loop dumps all of them and redraws on every
-keystroke.
+Replaces the print-and-prompt loop. The reason for the framework is not the
+fight — turn-based combat is the friendliest case for print-and-prompt, since
+nothing updates concurrently — it is the run: screens with lists, prices and
+nested selection, tabs, plus scrolling.
 
 Layering, which is the part worth protecting:
 
     keys.key_to_intent   pure, knows nothing about the game
-    MinispireApp         holds state, owns the two-phase selection
+    menus.build_menu     pure, a run screen's view -> its buttons
+    MinispireApp         holds state, owns the multi-step selections
     screen.build_*       builds Rich renderables, knows nothing about input
 
-The app is the only piece that knows a card might need a target. keys.py sees
-"pick one of N" and cannot tell targeting from a mid-card choice; screen.py
-draws what it is handed. That is deliberate — see keys.py's module docstring.
+The app is the only piece that knows a card or a potion might need a target.
+keys.py sees "pick one of N" and cannot tell targeting from a mid-card choice;
+screen.py draws what it is handed. That is deliberate — see keys.py's module
+docstring.
+
+The screen (docs/design/run-tui.md §4.4): a header and a tab bar on every
+tab, then the tab. Only the game tab acts; the others are read-only. In a run
+the game tab is the fight screen during a fight, and otherwise the screen on
+top as a menu (Q7) until each screen gets its own drawing.
 """
 from __future__ import annotations
 
@@ -28,16 +33,19 @@ from textual.widgets import Static
 
 from minispire import _core, playlog
 from minispire.env import MinispireEnv
-from minispire.render import screen
+from minispire.render import menus, screen
 from minispire.render.keys import (
     Cancel,
     Confirm,
+    Decline,
+    GoToTab,
     Mode,
     MoveFocus,
     MoveRow,
+    OpenBelt,
     Quit,
     Select,
-    TogglePiles,
+    SwitchTab,
     key_to_intent,
 )
 
@@ -46,6 +54,17 @@ from minispire.render.keys import (
 EXIT_WIN = 0
 EXIT_LOSS = 1
 EXIT_QUIT = 2
+
+#: The smallest terminal the screens fit, columns x rows (run-tui.md §8),
+#: measured 2026-12-19 from the drawn screens. Rows: the tallest opening fight
+#: over 40 seeds of each encounter pool, a 5-card hand, took 37 at every width
+#: from 70 to 120. Columns: at 100 a three-enemy board draws its HP bars in
+#: full (at 80 they are cut short; the numbers still show). A bigger hand, a
+#: long choice or a long menu is taller than this, and nothing scrolls yet
+#: (run-tui.md Q10). Below the minimum the app says so rather than drawing a
+#: broken screen.
+MIN_COLUMNS = 100
+MIN_ROWS = 37
 
 
 def resolve_play_action(env, hand_index: int,
@@ -75,11 +94,38 @@ def resolve_play_action(env, hand_index: int,
     return None
 
 
+def potion_targets(slot) -> list[int]:
+    """The enemy slots a belt potion can be drunk at now (run-tui.md Q8). One
+    slot means no target to pick: a potion that aims at nothing is drunk at
+    slot 0, and an aimed one with one enemy alive at that enemy."""
+    return [t for t, action in enumerate(slot.drink_actions) if action >= 0]
+
+
+class RunFight:
+    """The run's fight through the interface the fight screen reads
+    (MinispireEnv's): RunEnv's fight accessors (run-tui.md §4.3), its mask
+    under MinispireEnv's name, and the belt from the run's header."""
+
+    def __init__(self, run_env) -> None:
+        self._run = run_env
+
+    def __getattr__(self, name):
+        return getattr(self._run, name)
+
+    def action_masks(self) -> np.ndarray:
+        return np.asarray(self._run.action_mask())
+
+    def belt(self):
+        return self._run.view().header.potions
+
+
 class MinispireApp(App):
-    """One interactive fight."""
+    """One interactive fight, or with `run=True` a whole run."""
 
     CSS = """
     Screen { layout: vertical; }
+    #header { height: auto; }
+    #tabs { height: auto; }
     #board { height: auto; }
     #panel { height: auto; }
     #footer { height: auto; color: $text-muted; }
@@ -94,13 +140,18 @@ class MinispireApp(App):
         ascii_only: bool = False,
         log: bool = True,
         env: MinispireEnv | None = None,
+        run: bool = False,
     ) -> None:
         super().__init__()
         # `env`: a fight already set up, which the app plays as it stands
         # instead of resetting, as make_two_enemy_env returns one. For tests
         # that need a particular shape of fight; pool and deck do not apply.
         self._prepared = env is not None
-        if env is None:
+        self.run_env = None
+        if run:
+            self.run_env = _core.RunEnv()
+            env = RunFight(self.run_env)
+        elif env is None:
             kwargs = {}
             if pool is not None:
                 kwargs["pool"] = pool
@@ -112,43 +163,67 @@ class MinispireApp(App):
         self.ascii_only = ascii_only
 
         self.obs: np.ndarray | None = None
+        self.view = None  # the run's RunView, refreshed after every step
+        self.tab = "game"
         self.mode = Mode.PLAY
         self.focus = 0
-        # The two-phase selection. Set when a card needs a target and more than
-        # one enemy is alive; cleared when the target is picked or cancelled.
-        # Holds the card's HAND POSITION, not its CardId: two copies at
-        # different costs are different plays (v2-spec.md §6.5).
-        self.pending_card = None
-        self._action_map: list = []
+        # The multi-step selections. A card or potion waiting for its target:
+        # ("card", hand position) or ("potion", belt slot), with the slots it
+        # can go to. Positions, not ids: two copies at different costs are
+        # different plays (v2-spec.md §6.5).
+        self.pending: tuple[str, int] | None = None
         self._targets: list[int] = []
+        # The belt (Q8): None, "pick" (which potion) or "use" (drink or
+        # discard `belt_slot`).
+        self.belt_stage: str | None = None
+        self.belt_slot = 0
+        self._action_map: list = []
         self._pile_count = 0
         self.exit_code = EXIT_QUIT
         # Human games are the only expert trajectories this project has, so a
         # fight played and not recorded is data thrown away. Off in tests,
-        # which would otherwise litter logs/ with a file per Pilot run.
-        self._want_log = log
+        # which would otherwise litter logs/ with a file per Pilot run. A run
+        # is recorded from step 7 of run-tui.md §9.
+        self._want_log = log and not run
         self._log = None
         self.log_path: str | None = None
-        # True once the fight is over and the end screen is up. The app stays
-        # alive in this state so the result can be read.
+        # True once the fight or run is over and the end screen is up. The app
+        # stays alive in this state so the result can be read.
         self.finished = False
+        # Textual sends a resize before on_mount has reset the env, and the
+        # board drawn then read a fight that had not started: Character's
+        # energy is uninitialised until reset (#77), and _energy_pips looped
+        # over it. Nothing is drawn until the env is set up.
+        self._mounted = False
+
+    @property
+    def pending_card(self):
+        """The hand position waiting for a target, or None."""
+        return self.pending[1] if self.pending and self.pending[0] == "card" else None
 
     # -- lifecycle ----------------------------------------------------------
 
     def compose(self) -> ComposeResult:
+        yield Static(id="header")
+        yield Static(id="tabs")
         yield Static(id="board")
         yield Static(id="panel")
         yield Static(id="footer")
 
     def on_mount(self) -> None:
-        if self._prepared:
+        if self.run_env is not None:
+            self.run_env.reset(self._seed)
+            self.obs = np.asarray(self.run_env.obs())
+            self.view = self.run_env.view()
+        elif self._prepared:
             self.obs = self.env._last_obs
         else:
             self.obs, _ = self.env.reset(seed=self._seed)
         if self._want_log:
             self._log, self.log_path = playlog.open_log(self._seed)
-        playlog.log_state(self._log, self.env, self.obs)
-        self._redraw()
+            playlog.log_state(self._log, self.env, self.obs)
+        self._mounted = True
+        self._settle()
 
     def on_unmount(self) -> None:
         # Close on the way out however the app ends — quit, win or loss. A log
@@ -156,6 +231,45 @@ class MinispireApp(App):
         if self._log is not None:
             self._log.close()
             self._log = None
+
+    def on_resize(self, _event: events.Resize) -> None:
+        if self._mounted:
+            self._redraw()
+
+    # -- what is on screen --------------------------------------------------
+
+    def main_screen(self) -> str:
+        """What the game tab shows: "fight", "menu" or "over"."""
+        if self.run_env is None:
+            return "fight"
+        if self.view.screen == _core.RunScreen.Combat:
+            return "fight"
+        if self.view.screen == _core.RunScreen.Over:
+            return "over"
+        return "menu"
+
+    def tabs(self) -> list[str]:
+        """The tabs on the bar. The piles exist only in a fight."""
+        tabs = ["game"] if self.run_env is None else ["game", "map", "deck", "relics"]
+        if self.main_screen() == "fight":
+            tabs.append("piles")
+        return tabs
+
+    def menu(self):
+        return menus.build_menu(self.view) if self.main_screen() == "menu" else None
+
+    def belt(self):
+        if self.run_env is not None:
+            return self.view.header.potions
+        return self.env.belt()
+
+    def decline(self) -> tuple[int, str]:
+        """The game tab's way out (Q9), or (-1, "")."""
+        if self.main_screen() == "fight":
+            return menus.fight_decline(self.env)
+        if self.main_screen() == "menu":
+            return menus.decline(self.view)
+        return -1, ""
 
     # -- the option list ----------------------------------------------------
     #
@@ -166,19 +280,41 @@ class MinispireApp(App):
     def option_count(self) -> int:
         """How many things the highlight can sit on right now.
 
-        In the pile view these are browsable, not selectable — keys.py refuses
-        to turn a keypress into an action while the piles are open, so a count
-        here does not make anything playable.
+        On a read-only tab these are browsable, not selectable — keys.py
+        refuses to turn a keypress into an action there, so a count here does
+        not make anything playable.
         """
-        if self.mode is Mode.PILES:
+        if self.tab == "piles":
             return self._pile_count
-        if self.mode is Mode.CHOOSE:
-            return len(self._targets) if self.pending_card is not None else self._choice_count()
+        if self.tab != "game":
+            return 0
+        if self.belt_stage == "pick":
+            return len(self.belt())
+        if self.belt_stage == "use":
+            return len(screen.BELT_USE)
+        if self.pending is not None:
+            return len(self._targets)
+        main = self.main_screen()
+        if main == "menu":
+            return len(self.menu().buttons)
+        if main == "over":
+            return 0
+        view = self.env.choice_view()
+        if view.active:
+            return len(view.options)
         return len(self._action_map) + 1  # hand + End Turn
 
-    def _choice_count(self) -> int:
-        view = self.env.choice_view()
-        return len(view.options) if view.active else 0
+    def _settle(self) -> None:
+        """Recompute the mode from the state, after a step or a tab change."""
+        if self.tab not in self.tabs():
+            self.tab = "game"
+        if self.tab != "game":
+            self.mode = Mode.INSPECT
+        elif self.belt_stage or self.pending or self.main_screen() != "fight":
+            self.mode = Mode.CHOOSE
+        else:
+            self.mode = Mode.CHOOSE if self.env.choice_view().active else Mode.PLAY
+        self._redraw()
 
     # -- input --------------------------------------------------------------
 
@@ -203,61 +339,114 @@ class MinispireApp(App):
 
         if isinstance(intent, Quit):
             self.exit(self.exit_code)
-            return
-        if isinstance(intent, TogglePiles):
-            # Piles are inspect-only; leaving a half-made selection intact would
-            # be worse than dropping it, since the hand may change underneath.
-            self.mode = Mode.PLAY if self.mode is Mode.PILES else Mode.PILES
-            self.focus = 0
-            self._redraw()
-            return
-        if isinstance(intent, Cancel):
+        elif isinstance(intent, (SwitchTab, GoToTab)):
+            self._switch_tab(intent)
+        elif isinstance(intent, Cancel):
             self._cancel()
-            return
-        if isinstance(intent, (MoveFocus, MoveRow)):
-            count = self.option_count()
-            if count:
-                # A row is however wide the grid was drawn. keys.py reports
-                # "down a row" without knowing that, which is why the width
-                # lives here next to the rendering.
-                #
-                # Hand, choice and piles are all card grids CARD_COLUMNS wide.
-                # Targeting is the exception: it is a single row of enemies, so
-                # a row step there would jump past every one of them.
-                step = intent.delta
-                if isinstance(intent, MoveRow):
-                    targeting = self.pending_card is not None
-                    step *= 1 if targeting else screen.CARD_COLUMNS
-                self.focus = (self.focus + step) % count  # wrap
-                self._redraw()
-            return
-        if isinstance(intent, (Select, Confirm)):
+        elif isinstance(intent, Decline):
+            action, _label = self.decline()
+            if action >= 0 and self.belt_stage is None and self.pending is None:
+                self._step(action)
+        elif isinstance(intent, OpenBelt):
+            if (self.belt_stage is None and self.pending is None
+                    and self.main_screen() != "over" and len(self.belt()) > 0):
+                self.belt_stage = "pick"
+                self.focus = 0
+                self._settle()
+        elif isinstance(intent, (MoveFocus, MoveRow)):
+            self._move(intent)
+        elif isinstance(intent, (Select, Confirm)):
             self._choose(intent.index)
 
+    def _switch_tab(self, intent) -> None:
+        tabs = self.tabs()
+        if isinstance(intent, SwitchTab):
+            i = tabs.index(self.tab) if self.tab in tabs else 0
+            self.tab = tabs[(i + intent.delta) % len(tabs)]
+        elif intent.name in tabs:
+            # A tab's letter on that tab goes back to the game, as p always
+            # toggled the piles.
+            self.tab = "game" if self.tab == intent.name else intent.name
+        else:
+            return
+        # A half-made selection is kept: looking at another tab changes
+        # nothing. The highlight starts over on the tab shown.
+        self.focus = 0
+        self._settle()
+
+    def _move(self, intent) -> None:
+        count = self.option_count()
+        if not count:
+            return
+        # A row is however wide the grid was drawn. keys.py reports "down a
+        # row" without knowing that, which is why the width lives here next to
+        # the rendering. The hand, a fight's choice and the piles are card
+        # grids CARD_COLUMNS wide; targeting, menus and the belt are lists.
+        step = intent.delta
+        if isinstance(intent, MoveRow) and self._showing_card_grid():
+            step *= screen.CARD_COLUMNS
+        self.focus = (self.focus + step) % count  # wrap
+        self._redraw()
+
+    def _showing_card_grid(self) -> bool:
+        if self.tab == "piles":
+            return True
+        return (self.tab == "game" and self.belt_stage is None
+                and self.pending is None and self.main_screen() == "fight")
+
     def _cancel(self) -> None:
-        if self.pending_card is not None:
-            self.pending_card = None
-            self.mode = Mode.PLAY
-            self.focus = 0
-            self._redraw()
-        elif self.mode is Mode.PILES:
-            self.mode = Mode.PLAY
-            self.focus = 0
-            self._redraw()
+        """Back out one level (Escape)."""
+        if self.pending is not None:
+            kind, index = self.pending
+            self.pending = None
+            if kind == "potion":
+                self.belt_stage, self.belt_slot = "use", index
+        elif self.belt_stage == "use":
+            self.belt_stage = "pick"
+        elif self.belt_stage == "pick":
+            self.belt_stage = None
+        elif self.tab != "game":
+            self.tab = "game"
+        else:
+            return
+        self.focus = 0
+        self._settle()
 
     def _choose(self, index: int) -> None:
-        """Act on option `index` in the current mode."""
-        if self.mode is Mode.CHOOSE:
-            if self.pending_card is not None:
-                if not (0 <= index < len(self._targets)):
-                    return
-                position, self.pending_card = self.pending_card, None
-                self.mode = Mode.PLAY
-                self._step(self.env.play_action(position, self._targets[index]))
+        """Act on option `index` on the game tab."""
+        if self.belt_stage == "pick":
+            if 0 <= index < len(self.belt()):
+                self.belt_stage, self.belt_slot = "use", index
+                self.focus = 0
+                self._settle()
+            return
+        if self.belt_stage == "use":
+            self._use_potion(index)
+            return
+        if self.pending is not None:
+            if not (0 <= index < len(self._targets)):
+                return
+            (kind, position), target = self.pending, self._targets[index]
+            self.pending = None
+            if kind == "card":
+                self._step(self.env.play_action(position, target))
             else:
-                # Entity-indexed (v2-spec.md §6.2): the env resolves option
-                # `index` to its card's action, so the TUI adds no offsets.
-                self._step(self.env.choice_action(index))
+                self._step(self.belt()[position].drink_actions[target])
+            return
+
+        main = self.main_screen()
+        if main == "menu":
+            buttons = self.menu().buttons
+            if 0 <= index < len(buttons) and buttons[index].enabled:
+                self._step(buttons[index].action)
+            return
+        if main == "over":
+            return
+
+        if self.env.choice_view().active:
+            # Entity-indexed (v2-spec.md §6.2): the env resolves option
+            # `index` to its card's action, so the TUI adds no offsets.
+            self._step(self.env.choice_action(index))
             return
 
         # PLAY: the hand, then End Turn.
@@ -266,7 +455,6 @@ class MinispireApp(App):
             return
         if not (0 <= index < len(self._action_map)):
             return
-
         position = self._action_map[index]
         living = screen.living_enemy_slots(self.env)
         action = resolve_play_action(self.env, position, living)
@@ -276,20 +464,52 @@ class MinispireApp(App):
         # Two or more living enemies: enter the targeting phase. keys.py sees
         # this as an ordinary "pick one of N" — only the app knows it is a
         # target and that a card is waiting on it.
-        self.pending_card = position
+        self.pending = ("card", position)
         self._targets = living
-        self.mode = Mode.CHOOSE
         self.focus = 0
-        self._redraw()
+        self._settle()
+
+    def _use_potion(self, index: int) -> None:
+        slot = self.belt()[self.belt_slot]
+        if index == 1:  # Discard
+            if slot.discard_action >= 0:
+                self._step(slot.discard_action)
+            return
+        if index != 0:
+            return
+        targets = potion_targets(slot)
+        if not targets:
+            return  # greyed: it cannot be drunk here
+        if len(targets) == 1:
+            self._step(slot.drink_actions[targets[0]])
+            return
+        self.belt_stage = None
+        self.pending = ("potion", self.belt_slot)
+        self._targets = targets
+        self.focus = 0
+        self._settle()
 
     # -- stepping -----------------------------------------------------------
 
     def _step(self, action: int) -> None:
+        self.pending = None
+        self.belt_stage = None
+        self.focus = 0
+        if self.run_env is not None:
+            obs, _reward, terminated, truncated, _info = self.run_env.step(action)
+            self.obs = np.asarray(obs)
+            self.view = self.run_env.view()
+            if terminated or truncated:
+                won = self.run_env.outcome == _core.Outcome.Won
+                self.exit_code = EXIT_WIN if won else EXIT_LOSS
+                self.finished = True
+            self._settle()
+            return
+
         turn_before = self.env.turn_number
         self.obs, _reward, terminated, truncated, info = self.env.step(action)
         playlog.log_action(self._log, turn_before, action, _reward, terminated)
         playlog.log_state(self._log, self.env, self.obs)
-        self.focus = 0
         if terminated or truncated:
             # info["won"] comes from the engine (ROB-58) rather than being
             # inferred from the reward, which is shaped when hp_reward_coeff
@@ -301,71 +521,117 @@ class MinispireApp(App):
             # shell prompt with no result — the fight simply vanished. Hold on
             # the end screen until a key is pressed, as the old loop did.
             self.finished = True
-            self._redraw()
-            return
-        # A card may have opened a mid-resolution choice (Armaments, Exhume).
-        view = self.env.choice_view()
-        self.mode = Mode.CHOOSE if view.active else Mode.PLAY
-        self._redraw()
+        self._settle()
 
     # -- rendering ----------------------------------------------------------
 
+    def _too_small(self) -> bool:
+        width, height = self.size
+        return 0 < width < MIN_COLUMNS or 0 < height < MIN_ROWS
+
     def _redraw(self) -> None:
+        board, panel = self.query_one("#board", Static), self.query_one("#panel", Static)
+        header, tabs = self.query_one("#header", Static), self.query_one("#tabs", Static)
+        self._draw(header, tabs, board, panel)
+        if self._too_small():
+            # Drawn anyway, then covered: the hand's option map is built while
+            # drawing, and keys index it, so a small terminal must not leave it
+            # stale.
+            width, height = self.size
+            header.update(Text(
+                f"The terminal is {width}x{height}. Mini-Spire needs at least "
+                f"{MIN_COLUMNS}x{MIN_ROWS}: make the window bigger.", style="bold yellow"))
+            for widget in (tabs, board, panel):
+                widget.update(Text(""))
+            self.query_one("#footer", Static).update(Text("  q quit", style="dim"))
+
+    def _draw(self, header: Static, tabs: Static, board: Static, panel: Static) -> None:
+        if self.run_env is not None:
+            header.update(screen.build_header(self.view.header))
+        else:
+            header.update(screen.build_fight_header(self.env))
+        tabs.update(screen.build_tabs(self.tabs(), self.tab))
+
         if self.finished:
-            self.query_one("#board", Static).update(
-                screen.build_end_screen(self.env, self.env.outcome, self.log_path)
-            )
-            self.query_one("#panel", Static).update(Text(""))
+            if self.run_env is not None:
+                board.update(screen.build_run_end(self.view))
+            else:
+                board.update(screen.build_end_screen(self.env, self.env.outcome, self.log_path))
+            panel.update(Text(""))
             self.query_one("#footer", Static).update(self._footer())
             return
 
-        self.query_one("#board", Static).update(
-            screen.build_fight(self.env, ascii_only=self.ascii_only)
-        )
+        if self.tab == "piles":
+            content, self._pile_count = screen.build_piles(self.env, focus=self.focus)
+            board.update(screen.build_fight(self.env, ascii_only=self.ascii_only))
+            panel.update(content)
+        elif self.tab != "game":
+            board.update(screen.build_placeholder(self.tab))
+            panel.update(Text(""))
+        else:
+            self._draw_game_tab(board, panel)
+        self.query_one("#footer", Static).update(self._footer())
+
+    def _draw_game_tab(self, board: Static, panel: Static) -> None:
+        main = self.main_screen()
+        focus = self.focus
+        if main == "fight":
+            board.update(screen.build_fight(self.env, ascii_only=self.ascii_only))
+        elif main == "menu":
+            menu_focus = focus if self.belt_stage is None else None
+            board.update(screen.build_menu_panel(self.menu(), focus=menu_focus))
+        else:
+            board.update(screen.build_run_end(self.view))
+
+        if self.belt_stage == "pick":
+            panel.update(screen.build_belt(self.belt(), focus=focus))
+            return
+        if self.belt_stage == "use":
+            panel.update(screen.build_belt_use(self.belt()[self.belt_slot], focus=focus))
+            return
+        if main != "fight":
+            panel.update(Text(""))
+            return
 
         # Focus is only meaningful for the list the keys are indexing. While
         # targeting, that list is the enemies — so the hand must NOT also show a
         # highlight, or two things look selected at once.
-        targeting = self.mode is Mode.CHOOSE and self.pending_card is not None
-
-        if self.mode is Mode.PILES:
-            panel, self._pile_count = screen.build_piles(self.env, focus=self.focus)
-            self._action_map = []
-        elif self.mode is Mode.CHOOSE and not targeting:
-            panel, _count = screen.build_choice(self.env, focus=self.focus)
+        targeting = self.pending is not None
+        if self.env.choice_view().active and not targeting:
+            content, _count = screen.build_choice(self.env, focus=focus)
             self._action_map = []
         else:
-            panel, self._action_map = screen.build_hand(
-                self.env, focus=None if targeting else self.focus
+            content, self._action_map = screen.build_hand(
+                self.env, focus=None if targeting else focus
             )
-
         if targeting:
             prompt = Text("  target: ", style="bold yellow")
             for i, slot in enumerate(self._targets):
                 name = _core.enemy_name(self.env.enemy_kinds()[slot])
-                label = Text(f" {screen.FOCUS_MARK} ({i}) {name} " if i == self.focus
+                label = Text(f" {screen.FOCUS_MARK} ({i}) {name} " if i == focus
                              else f"   ({i}) {name} ")
-                if i == self.focus:
+                if i == focus:
                     label.stylize(screen.FOCUS_STYLE)
                 prompt.append_text(label)
             prompt.append("   (esc to cancel)", style="dim")
-            panel = Group(panel, prompt)
-
-        self.query_one("#panel", Static).update(panel)
-        self.query_one("#footer", Static).update(self._footer())
+            content = Group(content, prompt)
+        panel.update(content)
 
     def _footer(self) -> Text:
         if self.finished:
             return Text("  press any key to exit", style="dim")
-        if self.mode is Mode.PILES:
-            return Text("  p back  ·  q quit", style="dim")
+        if self.tab != "game":
+            return Text("  read-only  ·  g back to the game  ·  q quit", style="dim")
         count = self.option_count()
         focus = self.focus if count else 0
-        return Text(
-            f"  <- -> move ({focus + 1}/{count})  ·  enter select  ·  "
-            f"0-9 direct  ·  p piles  ·  q quit",
-            style="dim",
-        )
+        parts = [f"<- -> move ({focus + 1}/{count})", "enter select", "0-9 direct"]
+        action, label = self.decline()
+        if action >= 0 and self.belt_stage is None and self.pending is None:
+            parts.append(f"s {label}")
+        if len(self.belt()) > 0 and self.belt_stage is None and self.pending is None:
+            parts.append("b potions")
+        parts.append("q quit")
+        return Text("  " + "  ·  ".join(parts), style="dim")
 
 
 def run(
@@ -374,9 +640,12 @@ def run(
     pool=None,
     deck=None,
     ascii_only: bool = False,
+    fight: bool = False,
 ) -> int:
-    """Run one fight. Returns the process exit code (0 win, 1 loss, 2 quit)."""
-    app = MinispireApp(seed=seed, pool=pool, deck=deck, ascii_only=ascii_only)
+    """Play a run, or with `fight` one fight. Returns the process exit code
+    (0 win, 1 loss, 2 quit)."""
+    app = MinispireApp(seed=seed, pool=pool, deck=deck, ascii_only=ascii_only,
+                       run=not fight)
     result = app.run()
     if app.log_path:
         print(f"trajectory log: {app.log_path}")

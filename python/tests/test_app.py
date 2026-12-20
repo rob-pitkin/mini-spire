@@ -57,12 +57,13 @@ async def test_q_quits_with_the_quit_exit_code():
 
 @pytest.mark.asyncio
 async def test_p_toggles_pile_view_and_back():
+    # The piles are a read-only tab now (run-tui.md §4.4); p still toggles.
     app = MinispireApp(log=False, seed=1)
     async with app.run_test() as pilot:
         await pilot.press("p")
-        assert app.mode is Mode.PILES
+        assert app.tab == "piles" and app.mode is Mode.INSPECT
         await pilot.press("p")
-        assert app.mode is Mode.PLAY
+        assert app.tab == "game" and app.mode is Mode.PLAY
 
 
 @pytest.mark.asyncio
@@ -74,7 +75,7 @@ async def test_digits_in_pile_view_do_not_step_the_env():
         for key in ("0", "1", "2", "enter"):
             await pilot.press(key)
         assert app.env.turn_number == turn_before
-        assert app.mode is Mode.PILES
+        assert app.mode is Mode.INSPECT
 
 
 @pytest.mark.asyncio

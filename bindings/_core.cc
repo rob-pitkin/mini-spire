@@ -710,23 +710,29 @@ PYBIND11_MODULE(_core, m) {
   // fight build one from the canonical start_v1_combat state instead.
   m.def(
       "single_enemy_fixture_env",
-      [](uint32_t seed) { return CombatEnv(start_v1_combat(seed)); },
-      py::arg("seed") = 0,
+      [](uint32_t seed, std::vector<PotionId> potions) {
+        CombatState state = start_v1_combat(seed);
+        state.potions = std::move(potions);
+        return CombatEnv(std::move(state));
+      },
+      py::arg("seed") = 0, py::arg("potions") = std::vector<PotionId>{},
       "A CombatEnv wrapping the canonical deterministic single Jaw Worm fight "
-      "(fixed, not sampled). For tests/debugging that need one known enemy.");
+      "(fixed, not sampled), holding `potions`. For tests/debugging that need "
+      "one known enemy.");
 
   // The same fight with a second Jaw Worm, for tests that need two living
   // enemies. Built rather than sampled: which encounter a seed draws differs
   // between standard libraries (ROB-100), so no test may search for one.
   m.def(
       "two_enemy_fixture_env",
-      [](uint32_t seed) {
+      [](uint32_t seed, std::vector<PotionId> potions) {
         CombatState state = start_v1_combat(seed);
         std::mt19937 rng(seed);
         state.enemies.push_back(make_jaw_worm(rng));
+        state.potions = std::move(potions);
         return CombatEnv(std::move(state));
       },
-      py::arg("seed") = 0,
+      py::arg("seed") = 0, py::arg("potions") = std::vector<PotionId>{},
       "A CombatEnv wrapping the single Jaw Worm fight with a second Jaw Worm "
       "added (fixed, not sampled). For tests that need two living enemies.");
 

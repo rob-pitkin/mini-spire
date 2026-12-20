@@ -333,3 +333,40 @@ def test_every_action_round_trips_through_encode_and_decode():
     for a in range(_core.CombatEnv.NUM_ACTIONS):
         d = _core.decode_action(a)
         assert _core.encode_action(d.block, d.entity, d.target, d.cost) == a, a
+
+
+# --- the command line (run-tui.md step 2b) ----------------------------------
+
+
+def _main_with(monkeypatch, argv):
+    import sys
+
+    from minispire import play
+    from minispire.render import app as app_module
+
+    calls = []
+    monkeypatch.setattr(sys, "argv", ["minispire-play", *argv])
+    monkeypatch.setattr(app_module, "run", lambda *a, **k: calls.append((a, k)) or 0)
+    with pytest.raises(SystemExit) as exit_info:
+        play.main()
+    return calls, exit_info.value
+
+
+def test_minispire_play_plays_a_run_by_default(monkeypatch):
+    calls, _exit = _main_with(monkeypatch, ["7"])
+    (args, kwargs), = calls
+    assert args == (7,) and kwargs["fight"] is False
+
+
+def test_fight_plays_one_fight_with_its_pool(monkeypatch):
+    calls, _exit = _main_with(monkeypatch, ["--fight", "--pool", "elite"])
+    (_args, kwargs), = calls
+    assert kwargs["fight"] is True
+    assert kwargs["pool"] == _core.EncounterPool.Elite
+
+
+def test_a_pool_without_fight_is_refused(monkeypatch):
+    # --pool and --deck set up a single fight; a run has its own encounters.
+    calls, exit_value = _main_with(monkeypatch, ["--pool", "weak"])
+    assert calls == []
+    assert "--fight" in str(exit_value)

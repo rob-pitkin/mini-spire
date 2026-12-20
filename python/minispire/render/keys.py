@@ -29,9 +29,9 @@ class Mode(enum.Enum):
     exactly the thing this module is not allowed to care about.
     """
 
-    PLAY = "play"      # hand + end turn
-    PILES = "piles"    # read-only pile inspection; action keys are inert
-    CHOOSE = "choose"  # pick one of N
+    PLAY = "play"        # hand + end turn
+    INSPECT = "inspect"  # a read-only tab (piles, map, deck, relics); action keys are inert
+    CHOOSE = "choose"    # pick one of N
 
 
 @dataclass(frozen=True)
@@ -87,21 +87,47 @@ class Cancel(_Singleton):
     """Back out of the current screen without acting (Escape)."""
 
 
-class TogglePiles(_Singleton):
-    """Show or hide the pile view."""
+@dataclass(frozen=True)
+class SwitchTab:
+    """Move to the next (+1) or previous (-1) tab (Tab, Shift-Tab)."""
+
+    delta: int
+
+
+@dataclass(frozen=True)
+class GoToTab:
+    """Jump to the tab a letter names (run-tui.md §4.4)."""
+
+    name: str
+
+
+class Decline(_Singleton):
+    """Take the screen's way out, whichever it has: skip, done, proceed, leave
+    or cancel (run-tui.md Q9). The app knows which, or that there is none."""
+
+
+class OpenBelt(_Singleton):
+    """Open the potion belt (run-tui.md Q8)."""
 
 
 class Quit(_Singleton):
     """Leave the game."""
 
 
-Intent = Select | MoveFocus | MoveRow | Confirm | Cancel | TogglePiles | Quit
+Intent = (
+    Select | MoveFocus | MoveRow | Confirm | Cancel | SwitchTab | GoToTab
+    | Decline | OpenBelt | Quit
+)
 
 # Textual's key names. Left/right step one option; up/down move a whole row,
 # because the hand is drawn as a grid and treating down as +1 made the
-# highlight crawl sideways when the player expected it to drop.
-_BACK = {"left", "shift+tab"}
-_FORWARD = {"right", "tab"}
+# highlight crawl sideways when the player expected it to drop. Tab and
+# Shift-Tab switch tabs instead (Rob, 2026-12-19, run-tui.md §11).
+_BACK = {"left"}
+_FORWARD = {"right"}
+
+# The tabs' letters (run-tui.md §4.4): taken in every mode, as Tab is.
+TAB_KEYS = {"g": "game", "m": "map", "d": "deck", "r": "relics", "p": "piles"}
 _ROW_BACK = {"up"}
 _ROW_FORWARD = {"down"}
 
@@ -124,10 +150,22 @@ def key_to_intent(
     """
     if key in ("q", "Q"):
         return Quit()
-    if key in ("p", "P"):
-        return TogglePiles()
+    if key == "tab":
+        return SwitchTab(1)
+    if key == "shift+tab":
+        return SwitchTab(-1)
+    if key.lower() in TAB_KEYS and len(key) == 1:
+        return GoToTab(TAB_KEYS[key.lower()])
     if key == "escape":
         return Cancel()
+    # The way out and the belt act, so a read-only tab ignores them, as it
+    # ignores the digits below.
+    if key in ("s", "b") and mode is Mode.INSPECT:
+        return None
+    if key == "s":
+        return Decline()
+    if key == "b":
+        return OpenBelt()
 
     if option_count <= 0:
         return None
@@ -149,7 +187,7 @@ def key_to_intent(
     # lost moving into a widget tree, because nothing fails loudly when it
     # goes missing. Note this sits AFTER movement, not before: the first
     # version returned early for every key and made the pile view unbrowsable.
-    if mode is Mode.PILES:
+    if mode is Mode.INSPECT:
         return None
 
     if key == "enter":

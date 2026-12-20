@@ -227,20 +227,21 @@ class MinispireEnv(gym.Env):
     # TUI, close() may need to override to clean up terminal state.
 
 
-def make_single_enemy_env(seed: int = 0) -> tuple[MinispireEnv, np.ndarray]:
+def make_single_enemy_env(seed: int = 0, potions=None) -> tuple[MinispireEnv, np.ndarray]:
     """A MinispireEnv fixed to the canonical single Jaw Worm fight (ROB-66).
 
     reset() now samples a random Act 1 encounter, so tests/tools that need a
     deterministic ONE-enemy fight use this instead. The returned env is already
-    in the fixture state — do NOT call reset() (it would re-sample). Returns
+    in the fixture state — do NOT call reset() (it would re-sample). `potions`
+    (a list of PotionId) fills the belt, for the TUI's belt tests. Returns
     (env, obs).
     """
     from minispire._core import single_enemy_fixture_env
 
-    return _wrap_fixture(single_enemy_fixture_env(seed))
+    return _wrap_fixture(single_enemy_fixture_env(seed, list(potions or [])))
 
 
-def make_two_enemy_env(seed: int = 0) -> tuple[MinispireEnv, np.ndarray]:
+def make_two_enemy_env(seed: int = 0, potions=None) -> tuple[MinispireEnv, np.ndarray]:
     """The single Jaw Worm fight with a second Jaw Worm: two living enemies.
 
     For tests that need a multi-enemy fight. Built, not found by searching
@@ -251,7 +252,7 @@ def make_two_enemy_env(seed: int = 0) -> tuple[MinispireEnv, np.ndarray]:
     """
     from minispire._core import two_enemy_fixture_env
 
-    return _wrap_fixture(two_enemy_fixture_env(seed))
+    return _wrap_fixture(two_enemy_fixture_env(seed, list(potions or [])))
 
 
 def _wrap_fixture(core_env) -> tuple[MinispireEnv, np.ndarray]:

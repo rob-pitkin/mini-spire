@@ -11,12 +11,15 @@ import pytest
 from minispire.render.keys import (
     Cancel,
     Confirm,
+    Decline,
+    GoToTab,
     Mode,
     MoveFocus,
     MoveRow,
+    OpenBelt,
     Quit,
     Select,
-    TogglePiles,
+    SwitchTab,
     key_to_intent,
 )
 
@@ -25,12 +28,17 @@ from minispire.render.keys import (
 
 
 @pytest.mark.parametrize("mode", list(Mode))
-@pytest.mark.parametrize("key,expected", [("q", Quit()), ("Q", Quit()),
-                                          ("p", TogglePiles()), ("P", TogglePiles()),
-                                          ("escape", Cancel())])
+@pytest.mark.parametrize("key,expected", [
+    ("q", Quit()), ("Q", Quit()), ("escape", Cancel()),
+    # The tabs (run-tui.md §4.4): Tab and Shift-Tab cycle, a letter jumps.
+    ("tab", SwitchTab(1)), ("shift+tab", SwitchTab(-1)),
+    ("g", GoToTab("game")), ("m", GoToTab("map")), ("d", GoToTab("deck")),
+    ("r", GoToTab("relics")), ("p", GoToTab("piles")), ("P", GoToTab("piles")),
+])
 def test_global_keys_work_in_every_mode(mode, key, expected):
     # Quit especially: a player must be able to leave from any screen, including
-    # a half-finished targeting prompt.
+    # a half-finished targeting prompt. The tab keys too: a read-only tab must
+    # be leavable.
     assert key_to_intent(key, mode=mode, option_count=3) == expected
 
 
@@ -42,21 +50,22 @@ def test_pile_view_ignores_ACTION_keys(key):
     # THE regression this module exists to prevent. In the old loop a digit
     # pressed while browsing piles was stopped by an early `continue`; losing
     # that guard means browsing your discard pile silently plays a card.
-    assert key_to_intent(key, mode=Mode.PILES, option_count=5, focus=1) is None
+    assert key_to_intent(key, mode=Mode.INSPECT, option_count=5, focus=1) is None
 
 
 @pytest.mark.parametrize("key", ["left", "right", "up", "down"])
 def test_pile_view_still_allows_MOVEMENT(key):
     # Browsing a pile means moving a highlight over cards to read them. The
-    # first version returned early for every key in PILES, which blocked the
+    # first version returned early for every key in the pile view, which blocked the
     # action keys correctly and made the pile view unbrowsable at the same
     # time — the guard has to stop acting, not looking.
-    assert key_to_intent(key, mode=Mode.PILES, option_count=5, focus=1) is not None
+    assert key_to_intent(key, mode=Mode.INSPECT, option_count=5, focus=1) is not None
 
 
 def test_pile_view_still_exits():
-    assert key_to_intent("p", mode=Mode.PILES, option_count=5) == TogglePiles()
-    assert key_to_intent("q", mode=Mode.PILES, option_count=5) == Quit()
+    assert key_to_intent("p", mode=Mode.INSPECT, option_count=5) == GoToTab("piles")
+    assert key_to_intent("g", mode=Mode.INSPECT, option_count=5) == GoToTab("game")
+    assert key_to_intent("q", mode=Mode.INSPECT, option_count=5) == Quit()
 
 
 # --- number keys -----------------------------------------------------------
@@ -84,14 +93,17 @@ def test_no_options_means_no_selection():
 # --- focus movement --------------------------------------------------------
 
 
-@pytest.mark.parametrize("key", ["left", "shift+tab"])
-def test_backward_keys_step_one_option(key):
-    assert key_to_intent(key, mode=Mode.PLAY, option_count=5, focus=2) == MoveFocus(-1)
+def test_left_and_right_step_one_option():
+    assert key_to_intent("left", mode=Mode.PLAY, option_count=5, focus=2) == MoveFocus(-1)
+    assert key_to_intent("right", mode=Mode.PLAY, option_count=5, focus=2) == MoveFocus(1)
 
 
-@pytest.mark.parametrize("key", ["right", "tab"])
-def test_forward_keys_step_one_option(key):
-    assert key_to_intent(key, mode=Mode.PLAY, option_count=5, focus=2) == MoveFocus(1)
+@pytest.mark.parametrize("mode", list(Mode))
+def test_tab_switches_tabs_and_no_longer_moves_the_highlight(mode):
+    # Rob, 2026-12-19 (run-tui.md §11): Tab and Shift-Tab moved the highlight
+    # until the tabs needed them. Only the arrows move it now.
+    assert key_to_intent("tab", mode=mode, option_count=5, focus=2) == SwitchTab(1)
+    assert key_to_intent("shift+tab", mode=mode, option_count=5, focus=2) == SwitchTab(-1)
 
 
 def test_up_and_down_move_by_rows_not_by_one():
@@ -107,6 +119,23 @@ def test_row_movement_carries_no_row_width():
     # grid, so this module stays free of layout the same way it is free of game
     # rules — the delta is in ROWS, not options.
     assert key_to_intent("down", mode=Mode.PLAY, option_count=99, focus=0).delta == 1
+
+
+# --- the way out and the belt ---------------------------------------------
+
+
+@pytest.mark.parametrize("mode", [Mode.PLAY, Mode.CHOOSE])
+def test_s_is_the_way_out_and_b_opens_the_belt(mode):
+    # run-tui.md Q9 and Q8. Whether the screen has a way out, or the belt
+    # anything in it, is the app's to know.
+    assert key_to_intent("s", mode=mode, option_count=3) == Decline()
+    assert key_to_intent("b", mode=mode, option_count=3) == OpenBelt()
+
+
+def test_a_read_only_tab_ignores_the_way_out_and_the_belt():
+    # Both act, so a read-only tab refuses them, as it refuses the digits.
+    assert key_to_intent("s", mode=Mode.INSPECT, option_count=3) is None
+    assert key_to_intent("b", mode=Mode.INSPECT, option_count=3) is None
 
 
 # --- confirm ---------------------------------------------------------------
