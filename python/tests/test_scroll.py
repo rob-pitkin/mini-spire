@@ -123,8 +123,9 @@ async def test_the_view_follows_the_highlight_through_a_hand_taller_than_it(shor
             assert app.focus == index
             top, bottom = _highlight(app)
             assert top in _visible(app) and bottom in _visible(app), index
-            # Textual drew this option's row on the line focus_rows found.
-            assert f"({index})" in _drawn_line(app, top), index
+            # Textual drew this option's number where focus_rows found it: a
+            # card box's bottom border (Q20), End Turn's single line.
+            assert f"({index})" in _drawn_line(app, bottom), index
             scrolled = scrolled or _body(app).scroll_y > 0
             await pilot.press("right")
             await pilot.pause()

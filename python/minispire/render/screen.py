@@ -305,25 +305,29 @@ def focus_rows(renderable, width: int) -> tuple[int, int] | None:
 #: send the highlight somewhere the player is not looking.
 HAND_COLUMNS = 3
 
-#: Width of a rendered card box. The longest card name is "Perfected Strike+"
-#: at 17 characters, so 24 leaves room for a border and a cost without the
-#: title wrapping. Three across needs ~78 columns.
-CARD_BOX_WIDTH = 24
+#: Width of a rendered card box (run-tui.md Q20). The title is the name and
+#: cost, "Jack of All Trades+ {0}" at the longest, 23 characters, and Rich
+#: keeps about 5 columns of border beside a title, so 28. The number a list
+#: gives a card is on the bottom border: in the title, at 24 wide, it cut
+#: the cost off 134 of the 271 card ids. Three across are 86 columns.
+CARD_BOX_WIDTH = 28
 CARD_COLUMNS = 3
 
 #: Fixed box height, so boxes in one row line up. Without it Rich sizes each to
 #: its own text and a row of three comes out ragged — Strike three rows tall
 #: beside Bash at four, which reads as broken rather than as a grid.
 #:
-#: 7 = 2 border + 5 text lines, and 5 is the widest description in the pool
-#: (Clash, wrapped at 20 columns) rather than a guess. A new card longer than
-#: that would be clipped, which CardBoxesFitTheirDescriptions catches.
+#: 7 = 2 border + 5 text lines, and 5 is the longest description in the pool
+#: (Forethought+, wrapped at 24 columns) rather than a guess. A new card
+#: longer than that would be clipped, which test_card_boxes_fit_their_
+#: descriptions catches.
 CARD_BOX_HEIGHT = 7
 
 
 def build_card_box(card_id, cost: int, index: int | None = None,
                    focused: bool = False, dim: bool = False) -> Panel:
-    """One card drawn as a card: cost and name on top, rules text below.
+    """One card drawn as a card: name and cost on top, rules text below,
+    and `index`, the number its list gives it, on the bottom border.
 
     For the screens where the player has STOPPED to read — a pending choice, a
     pile they opened. The in-combat hand deliberately stays a compact list with
@@ -332,10 +336,11 @@ def build_card_box(card_id, cost: int, index: int | None = None,
     StS makes the same split, compact in hand and full when you inspect.
     """
     title = Text()
-    if index is not None:
-        title.append(f"({index}) ", style="dim" if dim else "bold white")
     title.append(_core.card_name(card_id), style="dim" if dim else "bold")
-    title.append(f"  {{{cost_str(cost)}}}", style="dim" if dim else "yellow")
+    title.append(f" {{{cost_str(cost)}}}", style="dim" if dim else "yellow")
+    number = None
+    if index is not None:
+        number = Text(f"({index})", style="dim" if dim else "bold white")
 
     body = Text(
         _core.card_description(card_id), style="dim" if dim else "italic"
@@ -343,6 +348,8 @@ def build_card_box(card_id, cost: int, index: int | None = None,
     return Panel(
         body,
         title=title,
+        subtitle=number,
+        subtitle_align="left",
         width=CARD_BOX_WIDTH,
         height=CARD_BOX_HEIGHT,
         border_style=FOCUS_STYLE if focused else ("grey35" if dim else "grey50"),

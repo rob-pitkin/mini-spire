@@ -58,6 +58,23 @@ def test_a_box_shows_cost_name_and_rules_text():
     assert "Exhausted" in text, "the rules text is the reason the box exists"
 
 
+def test_every_numbered_box_shows_its_name_and_cost_whole():
+    # run-tui.md Q20: with its number in the title, a box 24 wide cut the
+    # cost off 134 of the 271 card ids. Drawn three across, as every grid
+    # draws them, at the minimum width: the title whole on top, the number on
+    # the bottom border. Every card id, so a longer name added later fails
+    # here.
+    for name, card_id in _core.CardId.__members__.items():
+        if name == "None":
+            continue
+        cost = _core.card_data(card_id).cost
+        grid = screen._card_grid([screen.build_card_box(card_id, cost, index=9)] * 3)
+        lines = _render(grid, width=100).rstrip("\n").split("\n")
+        title = f"{_core.card_name(card_id)} {{{screen.cost_str(cost)}}}"
+        assert lines[0].count(title) == 3, (name, lines[0])
+        assert lines[-1].count("(9)") == 3, (name, lines[-1])
+
+
 def test_a_box_shows_the_effective_cost_it_is_given():
     # The caller passes effective_cost, so a free card reads {0} even though
     # CardData.cost is higher.

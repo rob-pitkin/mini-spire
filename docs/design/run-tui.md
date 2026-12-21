@@ -794,7 +794,7 @@ true only for the single fight.
 - (b) Keep 37, and correct §8 to say a run's tallest opening fight scrolls
   by a line there.
 
-#### Q20: numbered card boxes cut their cost (open; found while building step 4)
+#### Q20: numbered card boxes cut their cost (found while building step 4; ruled (b) by Rob, 2026-12-21)
 
 A numbered card box's title is "(0) Name  {cost}" on a box 24 wide, and
 inside a grid the title is cut to the box: "(0) Searing Blow  {─". Counted
@@ -855,7 +855,7 @@ title, "(9) Jack of All Trades+  {0}", is 28 characters.
   cannot offer. `MinispireApp(run_env=…)` plays a run as it stands. The app
   tests reach a grid, a card reward or a known change through it, never
   through a seed's roll.
-- Found while building: Q18, Q19 (ruled), and Q20 (open).
+- Found while building: Q18, Q19 (ruled), and Q20 (ruled after, below).
 
 Tests: test_rewards.py (15): the reward's numbering and highlights, a
 grid's lines and highlight, the pinned card, the upgrade pair and its
@@ -870,3 +870,22 @@ staged picks, and the change line. pytest 337 (313 + 24). Mutations: 22 Python a
 on the fixture's checks, all caught; three were first missed (the potion
 rows' numbering, the change line in a fight, the minimum), and each led to
 a sharper test.
+
+### Q20 (2026-12-21): the card box's number on its bottom border
+
+- `build_card_box`: the title is the name and the cost with one space
+  ("Searing Blow {2}"), and the number a list gives the card is on the
+  bottom border, left ("(0)"). `CARD_BOX_WIDTH` is 28. Every box changes:
+  the hand, a fight's choice, the piles, the reward screen and the grid's
+  pinned card. Three across are 86 columns.
+- Heights are unchanged: `CARD_BOX_HEIGHT` stays 7, the longest
+  description now being Forethought+ at 5 lines of 24 columns; the tallest
+  opening fight is still 33 rows (re-measured).
+
+Tests: test_card_box.py's new test draws every card id numbered, three
+across at 100 columns, and finds each title whole and each number on the
+bottom border. Tests that read "(0) Bash  {0}" as one string now pair a
+box's title with its bottom border by column (test_tui_display.py
+`_numbered_costs`), and the scroll and reward tests look for a box's
+number on its last line. pytest 338. Three mutations (the width back to
+24, the number back in the title, the number not drawn), all caught.

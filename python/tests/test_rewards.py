@@ -60,7 +60,8 @@ def test_the_reward_numbers_cards_then_singing_bowl_then_potions():
     text = "\n".join(lines)
     for i in range(len(menu.buttons)):
         assert text.count(f"({i})") == 1, i
-    assert "(0) Anger" in text and "(2) Uppercut" in text
+    titles = next(l for l in lines if "Anger {" in l)
+    assert titles.index("Anger") < titles.index("Clash") < titles.index("Uppercut")
     assert f"(3) {menu.buttons[3].label}" in text and "Singing Bowl" in menu.buttons[3].label
     # Under "Potions", the potions and nothing else.
     below = lines[next(i for i, l in enumerate(lines) if "Potions" in l) + 1:]
@@ -77,7 +78,8 @@ def test_every_reward_option_draws_a_highlight_that_is_found():
         panel = screen.build_reward(view, menu, focus=i)
         rows = screen.focus_rows(panel, 100)
         assert rows is not None, i
-        assert f"({i})" in _lines(panel)[rows[0]], i
+        # A card box's number is on its bottom border (Q20); a row's on its line.
+        assert f"({i})" in _lines(panel)[rows[1]], i
 
 
 # ------------------------------------------------------------ the grids
@@ -243,8 +245,9 @@ async def test_neows_three_cards_are_a_card_reward_and_one_is_taken():
         assert reward is not None and len(reward.cards) == 3
         panel = _text(app, "panel")
         assert "REWARDS" in panel and "Choose a card for your deck" in panel
-        for i, option in enumerate(reward.cards):
-            assert f"({i}) {_core.card_name(option.card)}" in panel
+        for option in reward.cards:
+            assert f"{_core.card_name(option.card)} {{" in panel
+        assert all(f"({i})" in panel for i in range(len(reward.cards)))
         assert app.query_one("#body", ScrollRegion).max_scroll_y == 0
         taken = reward.cards[1].card
         await pilot.press("1")

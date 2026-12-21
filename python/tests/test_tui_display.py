@@ -6,6 +6,8 @@ shape: a number rendered from the wrong source.
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
 from rich.console import Console
 
@@ -192,6 +194,22 @@ def test_hand_panel_prints_the_effective_cost():
     assert "{2}" not in line, "the panel printed CardData.cost, not effective_cost"
 
 
+def _numbered_costs(text: str, name: str) -> list[tuple[int, str]]:
+    """Each numbered box of card `name` as (its number, its cost). The cost is
+    in the title on the box's top border and the number on its bottom border
+    (run-tui.md Q20), so they are paired by the box's left edge."""
+    lines = text.splitlines()
+    out = []
+    for y, line in enumerate(lines):
+        for match in re.finditer(re.escape(name) + r" \{(\S+?)\}", line):
+            left = line.rfind("╭", 0, match.start())
+            bottom = lines[y + screen.CARD_BOX_HEIGHT - 1][left:left + screen.CARD_BOX_WIDTH]
+            number = re.search(r"\((\d+)\)", bottom)
+            if number:
+                out.append((int(number.group(1)), match.group(1)))
+    return sorted(out)
+
+
 def test_hand_panel_prints_each_copys_own_cost():
     # Madness on one Bash made every Bash in hand read {0}: the panel asked
     # for the type's cost, which is the cheapest copy's. Each box has to show
@@ -200,8 +218,7 @@ def test_hand_panel_prints_each_copys_own_cost():
     name = _core.card_name(bash)
 
     text = _render(screen.build_hand(_StubHandEnv([bash, bash], [0, 2]))[0])
-    assert f"(0) {name}  {{0}}" in text, text
-    assert f"(1) {name}  {{2}}" in text, "the second copy took the first's cost"
+    assert _numbered_costs(text, name) == [(0, "0"), (1, "2")], text
 
 
 # --------------------------------------------------------------------------
@@ -335,8 +352,7 @@ def test_choice_panel_prints_each_options_own_cost():
         option_costs=[0, 2],
     )
     text = _render(screen.build_choice(_StubChoiceEnv(view))[0])
-    assert f"(0) {name}  {{0}}" in text, text
-    assert f"(1) {name}  {{2}}" in text, "the second option took the first's cost"
+    assert _numbered_costs(text, name) == [(0, "0"), (1, "2")], text
 
 
 class _StubPilesEnv:
@@ -356,8 +372,8 @@ def test_pile_panel_prints_each_discarded_copys_own_cost():
 
     small = _StubPiles(discard=[bash, bash], discard_costs=[0, 2])
     text = _render(screen.build_piles(_StubPilesEnv(small))[0])
-    assert f"{name}  {{0}}" in text, text
-    assert f"{name}  {{2}}" in text, "the second copy took the first's cost"
+    assert f"{name} {{0}}" in text, text
+    assert f"{name} {{2}}" in text, "the second copy took the first's cost"
 
     n = screen.PILE_BOX_LIMIT + 1
     big = _StubPiles(discard=[bash] * n, discard_costs=[0] + [2] * (n - 1))
@@ -376,8 +392,8 @@ def test_pile_panel_prints_each_draw_pile_cost():
 
     small = _StubPiles(draw_costs={bash: [2, 0, 2]})
     text = _render(screen.build_piles(_StubPilesEnv(small))[0])
-    assert f"{name}  {{0}}" in text, text
-    assert f"{name}  {{2}}" in text, "the full-price copies lost their cost"
+    assert f"{name} {{0}}" in text, text
+    assert f"{name} {{2}}" in text, "the full-price copies lost their cost"
 
     # Past PILE_BOX_LIMIT the pile is a name list with one line per
     # (type, cost) and its count.
