@@ -86,4 +86,11 @@ int neow_hp_bonus(int max_hp);
 // The damage drawback, `currentHealth / 10 * 3`: 24 at 80 HP.
 int neow_damage(int hp);
 
+// What a bonus's or a drawback's button says (run-tui.md §9.3, Q15), from
+// neow_bonus_descriptions.inc and neow_drawback_descriptions.inc. "{}" marks
+// where the button's number goes: NeowOptionView's bonus_amount or
+// drawback_amount. The drawback None is "".
+const char* neow_bonus_description(NeowBonus bonus);
+const char* neow_drawback_description(NeowDrawback drawback);
+
 }  // namespace minispire

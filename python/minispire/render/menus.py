@@ -1,10 +1,12 @@
 """The run's screens as plain menus, from its views (run-tui.md Q7, Q9).
 
-Until a screen has its own drawing (steps 3-7), the main tab lists the screen
-on top's buttons by name: numbered, greyed where the action is -1. Every
-action comes from the view, which sets it exactly when the run's mask says it
-is legal (run_view.h), so a menu can reach every legal action (§4.2) and adds
-no offsets.
+Until a screen has its own drawing (steps 4-7), the main tab lists the screen
+on top's buttons by name: numbered, greyed where the action is -1. A screen
+with a drawing (the map, from step 3) still takes its buttons from here, so
+the keys press the same list whatever is drawn. Every action comes from the
+view, which sets it exactly when the run's mask says it is legal
+(run_view.h), so a menu can reach every legal action (§4.2) and adds no
+offsets.
 
 Pure functions over a view, so they are tested on views built in the test,
 with no terminal.
@@ -46,16 +48,33 @@ def _is_none(member) -> bool:
     return getattr(member, "name", None) == "None"
 
 
+def neow_label(option) -> str:
+    """A blessing as the game's button reads it: the drawback, then the
+    bonus, with the numbers the view carries (run-tui.md §9.3, Q14-Q15)."""
+    bonus = _core.neow_bonus_description(option.bonus).format(option.bonus_amount)
+    if _is_none(option.drawback):
+        return bonus
+    drawback = _core.neow_drawback_description(option.drawback)
+    return f"{drawback.format(option.drawback_amount)} {bonus}"
+
+
+def choosing_path(view) -> bool:
+    """Whether the screen on top is the map, a room being chosen."""
+    return view.screen == _core.RunScreen.Room and view.phase == _core.Phase.Map
+
+
+def map_choices(map_view) -> list:
+    """The rooms that can be entered, in the order their buttons are numbered:
+    column order. The map drawing numbers them from this same list, so the
+    numbers drawn are the buttons the keys press (run-tui.md §9.3)."""
+    return sorted((n for n in map_view.nodes if n.action >= 0), key=lambda n: n.x)
+
+
 def build_menu(view) -> Menu | None:
     """The screen on top as a menu, or None when there is none to draw: in a
     fight (the fight screen draws it) or once the run is over."""
     if view.neow is not None:
-        buttons = []
-        for o in view.neow.options:
-            label = pretty(o.bonus)
-            if not _is_none(o.drawback):
-                label += f"  (cost: {pretty(o.drawback)})"
-            buttons.append(MenuButton(label, o.action))
+        buttons = [MenuButton(neow_label(o), o.action) for o in view.neow.options]
         return Menu("Neow offers a blessing", buttons)
 
     if view.reward is not None:
@@ -110,10 +129,10 @@ def build_menu(view) -> Menu | None:
             notes.append("Selected: " + ", ".join(_core.card_name(c) for c in g.staged))
         return Menu(pretty(g.kind), buttons, notes)
 
-    if view.screen == _core.RunScreen.Room and view.phase == _core.Phase.Map:
-        nodes = sorted((n for n in view.map.nodes if n.action >= 0), key=lambda n: n.x)
-        buttons = [MenuButton(f"Column {n.x}: {pretty(n.room)}", n.action) for n in nodes]
-        return Menu(f"Choose a path to floor {view.map.floor + 1}", buttons)
+    if choosing_path(view):
+        buttons = [MenuButton(f"Column {n.x}: {pretty(n.room)}", n.action)
+                   for n in map_choices(view.map)]
+        return Menu(f"Choose the room on floor {view.map.floor + 1}", buttons)
 
     return None
 

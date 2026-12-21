@@ -238,6 +238,27 @@ GridView grid_view(const RunState& run, const Legal& legal) {
   return g;
 }
 
+// A blessing with its button's numbers (Q14), worked out as
+// choose_neow_blessing works them: hp_bonus from Max HP before the drawback,
+// and the damage from HP. Nothing changes either between the roll and the
+// choice, so the numbers shown are the ones applied.
+NeowOptionView neow_option(const RunState& run, const NeowBlessing& b,
+                           const Legal& legal) {
+  NeowOptionView o;
+  o.bonus = b.bonus;
+  o.drawback = b.drawback;
+  const int hp_bonus = neow_hp_bonus(run.max_hp);
+  if (b.bonus == NeowBonus::MaxHp) o.bonus_amount = hp_bonus;
+  if (b.bonus == NeowBonus::LargeMaxHp) o.bonus_amount = 2 * hp_bonus;
+  if (b.drawback == NeowDrawback::LoseMaxHp) o.drawback_amount = hp_bonus;
+  if (b.drawback == NeowDrawback::TakeDamage) {
+    o.drawback_amount = neow_damage(run.hp);
+  }
+  o.action = legal(
+      encode_action(ActionBlock::NeowBlessing, static_cast<int>(b.bonus)));
+  return o;
+}
+
 }  // namespace
 
 RunView run_view(const RunState& run) {
@@ -263,10 +284,7 @@ RunView run_view(const RunState& run) {
         case Phase::Neow:
           v.neow = NeowView{};
           for (const NeowBlessing& b : run.neow_blessings) {
-            v.neow->options.push_back(NeowOptionView{
-                b.bonus, b.drawback,
-                legal(encode_action(ActionBlock::NeowBlessing,
-                                    static_cast<int>(b.bonus)))});
+            v.neow->options.push_back(neow_option(run, b, legal));
           }
           break;
         case Phase::Shop:

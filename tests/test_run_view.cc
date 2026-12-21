@@ -11,6 +11,7 @@
 #include <random>
 #include <set>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "combat_env.h"
@@ -353,6 +354,81 @@ TEST(RunView, NeowOffersHisFourBlessings) {
     EXPECT_EQ(v.neow->options[i].bonus, run.neow_blessings[i].bonus);
     EXPECT_EQ(v.neow->options[i].drawback, run.neow_blessings[i].drawback);
     EXPECT_GE(v.neow->options[i].action, 0);
+  }
+}
+
+// A run at Neow offering `blessing` in its slot, at HP and Max HP off the
+// Ironclad's 80/80 so that a number read from the wrong one shows: hp_bonus
+// is 9 from Max HP 93 and 5 from HP 57; the damage is 15 from HP 57 and 27
+// from Max HP 93.
+RunState at_neow_with(NeowBlessing blessing) {
+  RunState run = RunState::start(1);
+  run.max_hp = 93;
+  run.hp = 57;
+  run.neow_blessings[neow_slot(blessing.bonus)] = blessing;
+  return run;
+}
+
+NeowOptionView neow_option_for(const RunState& run, NeowBonus bonus) {
+  const RunView v = run_view(run);
+  for (const NeowOptionView& o : v.neow->options) {
+    if (o.bonus == bonus) return o;
+  }
+  throw std::logic_error("the blessing is not on offer");
+}
+
+TEST(RunView, NeowsNumbersAreWhatTakingTheBlessingChanges) {
+  // Q14: the button's numbers, checked against what choosing it does. Only
+  // blessings whose HP effect draws nothing: a relic bonus could roll Mango.
+  struct Case {
+    NeowBlessing blessing;
+    int bonus_amount;
+    int drawback_amount;
+    int max_hp_after;
+    int hp_after;
+  };
+  const Case cases[] = {
+      {{NeowBonus::MaxHp}, 9, 0, 102, 66},
+      {{NeowBonus::LargeMaxHp, NeowDrawback::TakeDamage}, 18, 15, 111, 60},
+      {{NeowBonus::TwoFiftyGold, NeowDrawback::LoseMaxHp}, 0, 9, 84, 57},
+      {{NeowBonus::TwoFiftyGold, NeowDrawback::TakeDamage}, 0, 15, 93, 42},
+      {{NeowBonus::HundredGold}, 0, 0, 93, 57},
+  };
+  for (const Case& c : cases) {
+    RunState run = at_neow_with(c.blessing);
+    const NeowOptionView o = neow_option_for(run, c.blessing.bonus);
+    const std::string name = neow_bonus_description(c.blessing.bonus);
+    EXPECT_EQ(o.bonus_amount, c.bonus_amount) << name;
+    EXPECT_EQ(o.drawback_amount, c.drawback_amount) << name;
+    ASSERT_TRUE(run.choose_neow_blessing(c.blessing.bonus)) << name;
+    EXPECT_EQ(run.max_hp, c.max_hp_after) << name;
+    EXPECT_EQ(run.hp, c.hp_after) << name;
+  }
+}
+
+TEST(RunView, NeowsTextHasANumberExactlyWhereTheViewHasOne) {
+  // Q14 and Q15 meet here: a "{}" with no amount would print 0, and an amount
+  // with no "{}" would never be shown. Every bonus, with TakeDamage in slot 2
+  // (it rules none out); then every drawback, beside Transform two (which no
+  // drawback rules out).
+  for (int i = 0; i < kNumNeowBonuses; ++i) {
+    const auto bonus = static_cast<NeowBonus>(i);
+    const NeowDrawback drawback =
+        neow_slot(bonus) == 2 ? NeowDrawback::TakeDamage : NeowDrawback::None;
+    const RunState run = at_neow_with({bonus, drawback});
+    const std::string text = neow_bonus_description(bonus);
+    EXPECT_EQ(text.find("{}") != std::string::npos,
+              neow_option_for(run, bonus).bonus_amount != 0)
+        << text;
+  }
+  for (int i = 1; i <= kNumNeowDrawbacks; ++i) {
+    const auto drawback = static_cast<NeowDrawback>(i);
+    const RunState run = at_neow_with({NeowBonus::TransformTwo, drawback});
+    const std::string text = neow_drawback_description(drawback);
+    EXPECT_EQ(
+        text.find("{}") != std::string::npos,
+        neow_option_for(run, NeowBonus::TransformTwo).drawback_amount != 0)
+        << text;
   }
 }
 

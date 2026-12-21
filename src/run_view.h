@@ -74,6 +74,12 @@ struct CardOptionView {
 struct NeowOptionView {
   NeowBonus bonus = NeowBonus::BossRelic;
   NeowDrawback drawback = NeowDrawback::None;
+  // The numbers on the button (run-tui.md Q14), from the functions taking the
+  // blessing applies: the Max HP gained, and the Max HP lost or the damage
+  // taken. 0 where the button has no number; gold amounts are fixed and are
+  // in the text.
+  int bonus_amount = 0;
+  int drawback_amount = 0;
   int action = -1;
 };
 

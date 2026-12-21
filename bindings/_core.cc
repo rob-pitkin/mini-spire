@@ -900,6 +900,10 @@ PYBIND11_MODULE(_core, m) {
   // --- the run (docs/design/run-env.md) ---
 
   m.attr("LAYOUT_VERSION") = kLayoutVersion;
+  // The map's rows (floors 1 to 15) and columns, for drawing it (run-tui.md
+  // §9.3).
+  m.attr("MAP_HEIGHT") = kMapHeight;
+  m.attr("MAP_WIDTH") = kMapWidth;
   m.def("combat_obs_scale", [] { return to_numpy(CombatEnv::obs_scale()); },
         "CombatEnv's fixed per-float scales (run-env.md §6, N1): divide the "
         "raw observation by these. A copy.");
@@ -1221,6 +1225,22 @@ PYBIND11_MODULE(_core, m) {
       .value("Curse", NeowDrawback::Curse)
       .value("TakeDamage", NeowDrawback::TakeDamage);
 
+  // The buttons' text (run-tui.md §9.3, Q15): "{}" is where the view's
+  // bonus_amount or drawback_amount goes.
+  m.def(
+      "neow_bonus_description",
+      [](NeowBonus bonus) {
+        return std::string(neow_bonus_description(bonus));
+      },
+      py::arg("bonus"), "What a Neow bonus's button says.");
+  m.def(
+      "neow_drawback_description",
+      [](NeowDrawback drawback) {
+        return std::string(neow_drawback_description(drawback));
+      },
+      py::arg("drawback"),
+      "What a Neow drawback's button says; \"\" for None.");
+
   py::enum_<RoomType>(m, "RoomType")
       .value("None", RoomType::None)
       .value("Monster", RoomType::Monster)
@@ -1312,6 +1332,8 @@ PYBIND11_MODULE(_core, m) {
   py::class_<NeowOptionView>(m, "NeowOptionView")
       .def_readonly("bonus", &NeowOptionView::bonus)
       .def_readonly("drawback", &NeowOptionView::drawback)
+      .def_readonly("bonus_amount", &NeowOptionView::bonus_amount)
+      .def_readonly("drawback_amount", &NeowOptionView::drawback_amount)
       .def_readonly("action", &NeowOptionView::action);
 
   py::class_<NeowView>(m, "NeowView")

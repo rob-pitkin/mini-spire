@@ -100,6 +100,20 @@ TEST(NeowBlessings, RolledBlessingsComeFromTheirLists) {
   }
 }
 
+// run-tui.md Q15: a bonus or drawback with no row would draw as a blank
+// button, and only a played run that happened to roll it would show it.
+TEST(NeowBlessings, EveryBonusAndDrawbackHasItsButtonText) {
+  for (int i = 0; i < kNumNeowBonuses; ++i) {
+    EXPECT_STRNE(neow_bonus_description(static_cast<NeowBonus>(i)), "")
+        << "bonus " << i;
+  }
+  for (int i = 1; i <= kNumNeowDrawbacks; ++i) {
+    EXPECT_STRNE(neow_drawback_description(static_cast<NeowDrawback>(i)), "")
+        << "drawback " << i;
+  }
+  EXPECT_STREQ(neow_drawback_description(NeowDrawback::None), "");
+}
+
 TEST(NeowBlessings, TheBlessingActionsAreTheirOwnBlock) {
   for (int i = 0; i < kNumNeowBonuses; ++i) {
     const DecodedAction d = decode_action(kNeowBlessingBlock + i);

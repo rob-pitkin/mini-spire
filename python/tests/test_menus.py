@@ -33,15 +33,49 @@ def test_pretty_splits_an_enum_name_into_words():
     assert menus.pretty(_core.BossId.TheGuardian) == "The Guardian"
 
 
-def test_neow_shows_each_blessing_and_its_cost():
+def _blessing(bonus, drawback=_NONE_DRAWBACK, bonus_amount=0, drawback_amount=0, action=0):
+    return NS(bonus=bonus, drawback=drawback, bonus_amount=bonus_amount,
+              drawback_amount=drawback_amount, action=action)
+
+
+def test_neow_reads_as_the_games_buttons_with_the_views_numbers():
+    # run-tui.md §9.3: the drawback, then the bonus, with the numbers the
+    # view carries (Q14) put into the engine's text (Q15).
     view = _view(neow=NS(options=[
-        NS(bonus=_core.NeowBonus.BossRelic, drawback=_NONE_DRAWBACK, action=7),
-        NS(bonus=_core.NeowBonus.TwoFiftyGold, drawback=_core.NeowDrawback.Curse, action=9),
+        _blessing(_core.NeowBonus.BossRelic, action=7),
+        _blessing(_core.NeowBonus.LargeMaxHp, _core.NeowDrawback.TakeDamage,
+                  bonus_amount=16, drawback_amount=24, action=9),
+        _blessing(_core.NeowBonus.TwoFiftyGold, _core.NeowDrawback.LoseMaxHp,
+                  drawback_amount=8, action=11),
     ]))
     menu = menus.build_menu(view)
-    assert [b.action for b in menu.buttons] == [7, 9]
-    assert menu.buttons[0].label == "Boss Relic"
-    assert menu.buttons[1].label == "Two Fifty Gold  (cost: Curse)"
+    assert [b.action for b in menu.buttons] == [7, 9, 11]
+    assert [b.label for b in menu.buttons] == [
+        "Replace your starter relic with a random Boss Relic.",
+        "Take 24 damage. Gain 16 Max HP.",
+        "Lose 8 Max HP. Gain 250 Gold.",
+    ]
+
+
+def test_every_blessing_reads_as_text_with_nothing_left_unfilled():
+    # Every bonus with every drawback, pairs the game never offers included:
+    # the label is the engine's text with its slots filled.
+    drawbacks = list(_core.NeowDrawback.__members__.values())
+    for bonus in _core.NeowBonus.__members__.values():
+        for drawback in drawbacks:
+            label = menus.neow_label(_blessing(bonus, drawback, 31, 47))
+            assert label and "{" not in label and "}" not in label, (bonus, drawback)
+            assert label.endswith(_core.neow_bonus_description(bonus).replace("{}", "31"))
+
+
+def test_a_real_neow_screen_has_its_numbers_filled_in():
+    # Whatever the seed rolled, which this does not depend on.
+    env = _core.RunEnv()
+    env.reset(3)
+    menu = menus.build_menu(env.view())
+    assert len(menu.buttons) == 4
+    for button in menu.buttons:
+        assert button.enabled and "{" not in button.label
 
 
 def test_a_shop_greys_what_cannot_be_bought_and_names_its_way_out():
@@ -88,7 +122,7 @@ def test_the_map_offers_its_choosable_nodes_in_column_order():
     ]))
     menu = menus.build_menu(view)
     assert [b.action for b in menu.buttons] == [10, 40]
-    assert menu.title == "Choose a path to floor 1"
+    assert menu.title == "Choose the room on floor 1"
 
 
 # ------------------------------------------------------------- coverage

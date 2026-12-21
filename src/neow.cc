@@ -60,4 +60,42 @@ int neow_hp_bonus(int max_hp) {
 
 int neow_damage(int hp) { return hp / 10 * 3; }
 
+namespace {
+
+struct BonusText {
+  NeowBonus bonus;
+  const char* text;
+};
+
+struct DrawbackText {
+  NeowDrawback drawback;
+  const char* text;
+};
+
+// Keyed rows rather than an array indexed by the enum, so a row out of order
+// names the wrong id visibly instead of shifting every text after it.
+constexpr BonusText kBonusTexts[] = {
+#include "neow_bonus_descriptions.inc"  // NOLINT
+};
+
+constexpr DrawbackText kDrawbackTexts[] = {
+#include "neow_drawback_descriptions.inc"  // NOLINT
+};
+
+}  // namespace
+
+const char* neow_bonus_description(NeowBonus bonus) {
+  for (const BonusText& row : kBonusTexts) {
+    if (row.bonus == bonus) return row.text;
+  }
+  return "";
+}
+
+const char* neow_drawback_description(NeowDrawback drawback) {
+  for (const DrawbackText& row : kDrawbackTexts) {
+    if (row.drawback == drawback) return row.text;
+  }
+  return "";
+}
+
 }  // namespace minispire

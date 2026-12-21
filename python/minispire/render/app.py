@@ -19,8 +19,9 @@ docstring.
 
 The screen (docs/design/run-tui.md §4.4): a header and a tab bar on every
 tab, then the tab. Only the game tab acts; the others are read-only. In a run
-the game tab is the fight screen during a fight, and otherwise the screen on
-top as a menu (Q7) until each screen gets its own drawing.
+the game tab is the fight screen during a fight, the map while a room is
+chosen, and otherwise the screen on top as a menu (Q7) until each screen gets
+its own drawing.
 
 Between the tab bar and the footer the screen scrolls (Q10). In a fight the
 board is pinned and the list under it scrolls (Q11), and after every redraw
@@ -626,6 +627,10 @@ class MinispireApp(App):
         if self.tab == "piles":
             content, self._pile_count = screen.build_piles(self.env, focus=self.focus)
             return self._fight_board(), content
+        if self.tab == "map":
+            # Read-only: the rooms that can be entered are marked, with no
+            # highlight, so the arrows scroll it (run-tui.md §9.3).
+            return None, screen.build_map(self.view.map)
         if self.tab != "game":
             return None, screen.build_placeholder(self.tab)
         return self._draw_game_tab()
@@ -648,10 +653,18 @@ class MinispireApp(App):
         if main == "over":
             return None, screen.build_run_end(self.view)
         if main == "menu":
-            # The highlight is on the belt while it is open, so the menu
-            # under it shows none.
-            menu = screen.build_menu_panel(self.menu(), focus=focus if belt is None else None)
-            return None, menu if belt is None else Group(menu, belt)
+            # The highlight is on the belt while it is open, so the screen
+            # under it shows none. The map is drawn as a map, numbered from
+            # the menu's own list (menus.map_choices), so the keys still
+            # press the menu's buttons.
+            menu = self.menu()
+            menu_focus = focus if belt is None else None
+            if menus.choosing_path(self.view):
+                drawn = screen.build_map(self.view.map, title=menu.title,
+                                         numbered=True, focus=menu_focus)
+            else:
+                drawn = screen.build_menu_panel(menu, focus=menu_focus)
+            return None, drawn if belt is None else Group(drawn, belt)
 
         board = self._fight_board()
         if belt is not None:

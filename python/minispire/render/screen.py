@@ -24,6 +24,7 @@ from rich.text import Text
 from minispire import _core
 from minispire.render import avatars, sprites
 from minispire.render.intent import intent_text
+from minispire.render import menus
 from minispire.render.menus import pretty
 
 MAX_ENEMIES = _core.CombatEnv.MAX_ENEMIES
@@ -768,8 +769,150 @@ def build_run_end(view) -> Panel:
 
 def build_placeholder(tab: str) -> Panel:
     """A tab whose drawing comes in a later step of run-tui.md §9."""
-    step = {"map": 3, "deck": 7, "relics": 7}[tab]
+    step = {"deck": 7, "relics": 7}[tab]
     return Panel(
         Text(f"Not drawn yet: the {tab} tab comes in step {step} of the TUI build.", style="dim"),
         title=tab.upper(), border_style="grey50",
     )
+
+
+# --- The map (run-tui.md §9.3, Q13) -----------------------------------------
+
+#: Each room type's letter, colour and name, keyed by RoomType name so a new
+#: room type fails loudly rather than drawing a blank. The letter carries the
+#: meaning and the colour repeats it, so the map reads the same without
+#: colour.
+ROOM_MARKS = {
+    "Monster": ("M", "white", "monster"),
+    "Elite": ("E", "bold red", "elite"),
+    "Unknown": ("?", "cyan", "unknown"),
+    "Rest": ("R", "green", "rest site"),
+    "Shop": ("$", "yellow", "merchant"),
+    "Treasure": ("T", "bright_magenta", "treasure"),
+}
+PATH_STYLE = "bold bright_cyan"
+_EDGE_STYLE = "grey50"
+#: Columns between two rooms. Half of it is where a diagonal edge is drawn.
+_ROOM_SPACING = 6
+#: Where column 0's room letter sits: after the floor number, with room on
+#: its left for the highlight's mark and the room's number ("▸ 0M").
+_FIRST_ROOM = 7
+_MAP_WIDTH = _FIRST_ROOM + _ROOM_SPACING * (_core.MAP_WIDTH - 1) + 2
+
+
+def _room_col(x: int) -> int:
+    return _FIRST_ROOM + _ROOM_SPACING * x
+
+
+class _Row:
+    """One line of the map as cells, so rooms and edges are placed by column
+    and the line is styled run by run afterwards."""
+
+    def __init__(self) -> None:
+        self.cells = [(" ", "")] * _MAP_WIDTH
+
+    def put(self, col: int, text: str, style: str = "") -> None:
+        for i, ch in enumerate(text):
+            self.cells[col + i] = (ch, style)
+
+    def text(self) -> Text:
+        out = Text()
+        for style, run in itertools.groupby(self.cells, key=lambda cell: cell[1]):
+            out.append("".join(ch for ch, _ in run), style=style or None)
+        out.rstrip()
+        return out
+
+
+def _edge_row(below: list, path_edges: set) -> Text:
+    """The edges from the rooms on one floor to the floor above."""
+    row = _Row()
+    for node in below:
+        for nx in node.next_columns:
+            col = _room_col(node.x)
+            ch, col = {0: ("|", col), 1: ("/", col + _ROOM_SPACING // 2),
+                       -1: ("\\", col - _ROOM_SPACING // 2)}[nx - node.x]
+            if row.cells[col][0] not in (" ", ch):
+                ch = "X"  # two edges crossing; StS's generator never makes one
+            on_path = (node.x, node.y, nx) in path_edges
+            row.put(col, ch, PATH_STYLE if on_path else _EDGE_STYLE)
+    return row.text()
+
+
+def _map_legend(numbered: bool, marked: bool) -> Text:
+    out = Text()
+    for letter, style, name in ROOM_MARKS.values():
+        out.append(f" {letter} ", style=style)
+        out.append(f"  {name}\n")
+    out.append("[ ]", style=PATH_STYLE)
+    out.append("  you are here\n")
+    out.append("( )", style=PATH_STYLE)
+    out.append("  the path taken")
+    if numbered:
+        out.append("\n0M ", style="bold")
+        out.append("  a room you can enter,\n     and its key")
+    elif marked:
+        out.append("\n*M ", style="bold")
+        out.append("  a room you can enter")
+    return out
+
+
+def build_map(map_view, *, title: str = "Map", numbered: bool = False,
+              focus: int | None = None) -> Panel:
+    """The act's map as the game lays it out: the boss at the top, floor 1 at
+    the bottom, and the edges between floors (run-tui.md §9.3).
+
+    The rooms that can be entered are `menus.map_choices`, the list the keys
+    press. `numbered` (the game tab, choosing) draws each with its number and
+    the highlight on `focus`; otherwise (the map tab) they are marked `*`.
+    A `?` stays a `?` once entered, as in StS.
+    """
+    nodes = {(n.x, n.y): n for n in map_view.nodes}
+    choices = {(n.x, n.y): i for i, n in enumerate(menus.map_choices(map_view))}
+    height = _core.MAP_HEIGHT
+    here = (map_view.column, map_view.floor - 1) if 1 <= map_view.floor <= height else None
+    at_boss = map_view.floor > height
+    path_edges = {
+        (n.x, n.y, nx) for n in map_view.nodes if n.visited for nx in n.next_columns
+        if (above := nodes.get((nx, n.y + 1))) is not None and above.visited
+    }
+
+    boss = _Row()
+    label = f"BOSS: {pretty(map_view.boss).upper()}"
+    boss.put(_FIRST_ROOM - 3, f"[{label}]" if at_boss else label,
+             PATH_STYLE if at_boss else "bold red")
+    lines = [boss.text()]
+    for y in range(height - 1, -1, -1):
+        row = _Row()
+        row.put(0, f"{y + 1:>2}", "dim")
+        for x in range(_core.MAP_WIDTH):
+            node = nodes.get((x, y))
+            if node is None:
+                continue
+            letter, style, _name = ROOM_MARKS[node.room.name]
+            col = _room_col(x)
+            index = choices.get((x, y))
+            if index is not None and numbered:
+                if index == focus:
+                    row.put(col - 3, f"{FOCUS_MARK} {index}{letter}", FOCUS_STYLE)
+                else:
+                    row.put(col - 1, str(index), "bold")
+                    row.put(col, letter, style)
+            elif index is not None:
+                row.put(col - 1, "*", "bold")
+                row.put(col, letter, style)
+            elif (x, y) == here or node.visited:
+                row.put(col - 1, "[" if (x, y) == here else "(", PATH_STYLE)
+                row.put(col, letter, style)
+                row.put(col + 1, "]" if (x, y) == here else ")", PATH_STYLE)
+            else:
+                row.put(col, letter, style)
+        lines.append(row.text())
+        if y > 0:
+            lines.append(_edge_row([n for n in map_view.nodes if n.y == y - 1], path_edges))
+
+    grid = Table.grid(padding=(0, 4))
+    grid.add_column(no_wrap=True)
+    grid.add_column(no_wrap=True)
+    grid.add_row(Text("\n").join(lines),
+                 _map_legend(numbered, marked=bool(choices) and not numbered))
+    return Panel(grid, title=title.upper(), border_style="bright_blue")

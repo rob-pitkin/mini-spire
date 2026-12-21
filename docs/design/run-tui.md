@@ -430,6 +430,52 @@ test_keys.py: 3 parametrized tests, 12 cases. pytest 298/298. Thirteen mutations
 and screen.py, all caught; the one first missed (a focusable region) led to
 the focus test.
 
+### Step 3 (2026-12-21): Neow and the map (§9.3, Q13–Q15)
+
+- **Neow's numbers (Q14).** `NeowOptionView` gained `bonus_amount` (the
+  Max HP gained: `neow_hp_bonus`, twice it for the large bonus) and
+  `drawback_amount` (the Max HP lost, `neow_hp_bonus`, or the damage,
+  `neow_damage(hp)`), 0 where the button has no number. run_view.cc works
+  them out as `choose_neow_blessing` does, and a test checks each against
+  what choosing the blessing does. The engine is unchanged.
+- **Neow's text (Q15).** 23 rows in `src/neow_bonus_descriptions.inc` and
+  `src/neow_drawback_descriptions.inc`, keyed by id, looked up by
+  `neow_bonus_description` and `neow_drawback_description` (neow.h) and
+  bound under the same names. `{}` marks where the view's number goes, and
+  Python fills it (`menus.neow_label`). The wording follows the wiki's
+  quotes of the buttons except: "Gain 100 Gold." for its "Receive 100
+  Gold.", so both gold bonuses read alike; "Gain {} Max HP." for "Max HP
+  +8", to read as the loss does; and "will have 1 HP" for "will have one
+  health". Neow's screen stays a menu panel, its labels now the button
+  text: "Lose 8 Max HP. Gain 250 Gold."
+- **The map (Q13)**, `screen.build_map`. As §9.3 drew it, plus: two edges
+  in one cell would draw as `X` (StS's generator never makes one); at the
+  boss the boss line is bracketed as where the player stands; the main
+  tab's legend explains `0M` as a room and its key, the map tab's `*M`.
+  `_core.MAP_HEIGHT` and `MAP_WIDTH` are bound for it. The numbers come from
+  `menus.map_choices`, the same list `build_menu` makes the buttons from,
+  so the drawing cannot number a room differently from the key that enters
+  it. The map menu's title became "Choose the room on floor N", which is
+  the map panel's title.
+- **The app.** The game tab draws the map while a room is chosen and keeps
+  the menu's buttons for the keys; the map tab draws it read-only. The map
+  is 32 lines on every seed and fits the minimum terminal unscrolled.
+
+Tests: C++ 3 new (1913 in all): every bonus and drawback has text; the
+view's numbers equal what choosing changes, on a state at 57/93 HP so a
+number read from the wrong one differs; and the text has `{}` exactly where
+the view has a number. Python 15 new (313 in all): test_map.py (13) on
+built maps (every room type has a distinct letter, the drawn numbers are
+the buttons, the highlight drawn and found, the map tab marked and
+unhighlighted, the path and where the player stands, each edge, the path's
+edges coloured, a crossing, the boss, one height for any map) and in the
+app (the map on the game tab fits and a digit enters its room, the arrows
+move the highlight, the map tab does not act); test_menus.py's Neow test
+now checks the button text with numbers, every bonus and drawback pair
+formats with nothing unfilled, and a real Neow screen has its numbers.
+Mutations: 18 Python (menus.py, screen.py, app.py) and 9 C++ (run_view.cc,
+neow.cc, the two .inc files), all caught.
+
 ### 9.2 Q10: screens taller than the terminal (ruled (a) by Rob, 2026-12-21)
 
 - (a) The board and panel scroll between a fixed header, tab bar and footer,
@@ -488,3 +534,87 @@ that carry either, and scrolls by the least amount that shows them. The builders
 highlight another way would fail the test that the highlight is visible.
 Tests: an opening hand (always 5 cards) at a height below the minimum, set
 by the test, so the hand overflows. That needs no particular draw.
+
+### 9.3 Step 3: Neow and the map (2026-12-21; Q13–Q15 ruled (a) by Rob, 2026-12-21)
+
+#### The map
+
+The map is drawn as the game lays it out: floor 15 at the top under the
+boss, floor 1 at the bottom, 7 columns, and the edges between floors as
+`/`, `|` and `\`. StS's map generation never crosses two edges, so each
+edge character has a cell of its own. Drawn from seed 3's real map at floor
+3, on the main tab while the next room is chosen (a prototype, not the
+final colours):
+
+```
+     BOSS: THE GUARDIAN                              M  monster
+15     R           R     R     R                     E  elite
+       |        /           \  |                     ?  unknown
+14     M     ?                 M                     R  rest site
+          \  |              /  |  \                  $  merchant
+13           M           $     M     ?               T  treasure
+   ...                                               [ ] you are here
+ 5     M           $     M                 ?         ( ) the path taken
+       |        /     \  |              /
+ 4  ▸ 0M     M           M           ?
+       |     |           |  \     /
+ 3    [M]    ?           ?     ?
+       |  /           /     /     \
+ 2    (M)          M     ?           M
+       |           |  /           /
+ 1    (M)          M           M
+```
+
+- Rooms are letters, each in its type's colour (the elite red, the rest site
+  green, and so on), so the meaning never rests on colour alone.
+- The path taken is in brackets with its edges coloured; where the player
+  stands is `[ ]`. A `?` stays `?` after it is entered: the game sets the
+  rolled room's map symbol back to `"?"` (AbstractDungeon.nextRoomTransition),
+  and the view keeps the map's room type.
+- **Main tab, choosing:** the rooms that can be entered are numbered in
+  column order, the highlight sits on one, and the arrows, the digits and
+  Enter work as on every list. The numbers and their order are
+  `menus.build_menu`'s, which stays the option list, so the coverage test is
+  unchanged. A Wing Boots room not joined by an edge is numbered the same.
+- **Map tab:** the same drawing with the enterable rooms marked `*` and not
+  numbered (§5), and no highlight, so the arrows scroll it (Q12).
+- **Size:** the boss line, 15 floors and the 14 edge rows take 30 lines,
+  32 with the panel's border; the middle has 33 rows at 100x37. About 50
+  columns wide, so the legend sits to the right.
+
+#### Neow
+
+One panel with the four blessings in slot order, each as its drawback (when
+it has one) and then its bonus, as the game's button reads: "Lose 8 Max HP.
+Obtain 250 Gold." Four of the numbers on the buttons depend on HP
+(NeowReward.java): the Max HP gained (10% of Max HP, twice that for the
+large bonus), the Max HP lost (the same 10%), and the damage taken
+(`hp / 10 * 3`). The gold is a fixed 100 or 250.
+
+#### Q13: the map drawing (ruled (a) by Rob, 2026-12-21)
+
+- (a) As above: letters in their colours, a legend, `( )` for the path
+  taken, `[ ]` for where the player stands, numbers on the main tab, `*` on
+  the map tab. Recommended: every terminal draws a letter one column wide,
+  and `--ascii` needs letters anyway.
+- (b) Unicode or emoji icons, nearer the game's pictures. Emoji are two
+  columns wide in some terminals and one in others, which breaks the edge
+  alignment.
+
+#### Q14: Neow's numbers (ruled (a) by Rob, 2026-12-21)
+
+`NeowOptionView` carries the bonus and drawback ids and no amounts. The
+numbers depend on HP and Max HP, so working them out in Python would put
+game logic in the TUI.
+- (a) Add `bonus_amount` and `drawback_amount` to `NeowOptionView`, filled
+  from `neow_hp_bonus` and `neow_damage`, the functions the engine applies.
+  Recommended.
+- (b) Show no numbers until later.
+
+#### Q15: Neow's text now or with #78 (ruled (a) by Rob, 2026-12-21)
+
+The Neow screen is nothing but its text: 19 bonuses and 4 drawbacks.
+- (a) Write those 23 lines in step 3, phrased after the game's functional
+  button text (Q6(a)) and sourced from the wiki with NeowReward.java's
+  numbers. This moves Neow's part of #78 forward. Recommended.
+- (b) Show the names ("Two Fifty Gold (cost: Curse)") until #78 lands.
