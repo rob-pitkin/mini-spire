@@ -21,6 +21,10 @@ The screen (docs/design/run-tui.md §4.4): a header and a tab bar on every
 tab, then the tab. Only the game tab acts; the others are read-only. In a run
 the game tab is the fight screen during a fight, and otherwise the screen on
 top as a menu (Q7) until each screen gets its own drawing.
+
+Between the tab bar and the footer the screen scrolls (Q10). In a fight the
+board is pinned and the list under it scrolls (Q11), and after every redraw
+the view moves the least that shows the highlight.
 """
 from __future__ import annotations
 
@@ -29,6 +33,8 @@ from rich.console import Group
 from rich.text import Text
 from textual import events
 from textual.app import App, ComposeResult
+from textual.containers import Vertical, VerticalScroll
+from textual.geometry import Region
 from textual.widgets import Static
 
 from minispire import _core, playlog
@@ -44,6 +50,8 @@ from minispire.render.keys import (
     MoveRow,
     OpenBelt,
     Quit,
+    ScrollLine,
+    ScrollPage,
     Select,
     SwitchTab,
     key_to_intent,
@@ -60,9 +68,9 @@ EXIT_QUIT = 2
 #: over 40 seeds of each encounter pool, a 5-card hand, took 37 at every width
 #: from 70 to 120. Columns: at 100 a three-enemy board draws its HP bars in
 #: full (at 80 they are cut short; the numbers still show). A bigger hand, a
-#: long choice or a long menu is taller than this, and nothing scrolls yet
-#: (run-tui.md Q10). Below the minimum the app says so rather than drawing a
-#: broken screen.
+#: long choice or a long menu is taller than this and scrolls (run-tui.md
+#: Q10). Below the minimum the app says so rather than drawing a broken
+#: screen.
 MIN_COLUMNS = 100
 MIN_ROWS = 37
 
@@ -119,13 +127,28 @@ class RunFight:
         return self._run.view().header.potions
 
 
+class ScrollRegion(VerticalScroll, can_focus=False, inherit_bindings=False):
+    """A region that scrolls but takes no focus and binds no keys, so keys.py
+    stays the only place a key gets a meaning. A plain VerticalScroll is
+    focused on mount and brings its own bindings: the app still saw the keys
+    keys.py maps, but End and Home scrolled whichever region had focus."""
+
+
 class MinispireApp(App):
     """One interactive fight, or with `run=True` a whole run."""
 
+    # The fight board's region is pinned above the body and capped at half the
+    # space, past which it scrolls on its own (run-tui.md Q11); no measured
+    # state reached the cap. A one-column scrollbar keeps the 100-column
+    # minimum's HP bars whole.
     CSS = """
     Screen { layout: vertical; }
     #header { height: auto; }
     #tabs { height: auto; }
+    #middle { height: 1fr; }
+    #board-region { height: auto; max-height: 50%; }
+    #body { height: 1fr; }
+    ScrollRegion { scrollbar-size-vertical: 1; }
     #board { height: auto; }
     #panel { height: auto; }
     #footer { height: auto; color: $text-muted; }
@@ -179,6 +202,7 @@ class MinispireApp(App):
         self.belt_slot = 0
         self._action_map: list = []
         self._pile_count = 0
+        self._panel_content = Text("")  # what the body shows, for _follow_focus
         self.exit_code = EXIT_QUIT
         # Human games are the only expert trajectories this project has, so a
         # fight played and not recorded is data thrown away. Off in tests,
@@ -206,8 +230,11 @@ class MinispireApp(App):
     def compose(self) -> ComposeResult:
         yield Static(id="header")
         yield Static(id="tabs")
-        yield Static(id="board")
-        yield Static(id="panel")
+        with Vertical(id="middle"):
+            with ScrollRegion(id="board-region"):
+                yield Static(id="board")
+            with ScrollRegion(id="body"):
+                yield Static(id="panel")
         yield Static(id="footer")
 
     def on_mount(self) -> None:
@@ -355,6 +382,15 @@ class MinispireApp(App):
                 self._settle()
         elif isinstance(intent, (MoveFocus, MoveRow)):
             self._move(intent)
+        elif isinstance(intent, ScrollPage):
+            body = self.query_one("#body", ScrollRegion)
+            if intent.delta < 0:
+                body.scroll_page_up(animate=False)
+            else:
+                body.scroll_page_down(animate=False)
+        elif isinstance(intent, ScrollLine):
+            self.query_one("#body", ScrollRegion).scroll_relative(
+                y=intent.delta, animate=False)
         elif isinstance(intent, (Select, Confirm)):
             self._choose(intent.index)
 
@@ -370,8 +406,10 @@ class MinispireApp(App):
         else:
             return
         # A half-made selection is kept: looking at another tab changes
-        # nothing. The highlight starts over on the tab shown.
+        # nothing. The highlight starts over on the tab shown, and so does
+        # the view.
         self.focus = 0
+        self._scroll_home()
         self._settle()
 
     def _move(self, intent) -> None:
@@ -495,6 +533,7 @@ class MinispireApp(App):
         self.pending = None
         self.belt_stage = None
         self.focus = 0
+        self._scroll_home()
         if self.run_env is not None:
             obs, _reward, terminated, truncated, _info = self.run_env.step(action)
             self.obs = np.asarray(obs)
@@ -530,9 +569,14 @@ class MinispireApp(App):
         return 0 < width < MIN_COLUMNS or 0 < height < MIN_ROWS
 
     def _redraw(self) -> None:
-        board, panel = self.query_one("#board", Static), self.query_one("#panel", Static)
         header, tabs = self.query_one("#header", Static), self.query_one("#tabs", Static)
-        self._draw(header, tabs, board, panel)
+        if self.run_env is not None:
+            header.update(screen.build_header(self.view.header))
+        else:
+            header.update(screen.build_fight_header(self.env))
+        tabs.update(screen.build_tabs(self.tabs(), self.tab))
+        board, panel = self._draw_tab()
+        footer = self._footer()
         if self._too_small():
             # Drawn anyway, then covered: the hand's option map is built while
             # drawing, and keys index it, so a small terminal must not leave it
@@ -541,57 +585,77 @@ class MinispireApp(App):
             header.update(Text(
                 f"The terminal is {width}x{height}. Mini-Spire needs at least "
                 f"{MIN_COLUMNS}x{MIN_ROWS}: make the window bigger.", style="bold yellow"))
-            for widget in (tabs, board, panel):
-                widget.update(Text(""))
-            self.query_one("#footer", Static).update(Text("  q quit", style="dim"))
+            tabs.update(Text(""))
+            board, panel, footer = None, Text(""), Text("  q quit", style="dim")
+        self._show(board, panel)
+        self.query_one("#footer", Static).update(footer)
 
-    def _draw(self, header: Static, tabs: Static, board: Static, panel: Static) -> None:
-        if self.run_env is not None:
-            header.update(screen.build_header(self.view.header))
-        else:
-            header.update(screen.build_fight_header(self.env))
-        tabs.update(screen.build_tabs(self.tabs(), self.tab))
+    def _show(self, board, panel) -> None:
+        """Put the pinned board (None hides it) and the body's content up, then
+        bring the highlight into view once they are laid out."""
+        self.query_one("#board-region", ScrollRegion).display = board is not None
+        self.query_one("#board", Static).update(board if board is not None else Text(""))
+        self.query_one("#panel", Static).update(panel)
+        self._panel_content = panel
+        self.call_after_refresh(self._follow_focus)
 
+    def _follow_focus(self) -> None:
+        """Scroll the body the least amount that shows the highlight, found by
+        its mark or style (run-tui.md §9.2)."""
+        width = self.query_one("#panel", Static).size.width
+        rows = screen.focus_rows(self._panel_content, width) if width > 0 else None
+        if rows is None:
+            return
+        top, bottom = rows
+        self.query_one("#body", ScrollRegion).scroll_to_region(
+            Region(0, top, width, bottom - top + 1), animate=False, immediate=True)
+
+    def _scroll_home(self) -> None:
+        """A new screen or tab starts at its top. A highlight further down is
+        then brought into view by _follow_focus."""
+        if self._mounted:
+            self.query_one("#body", ScrollRegion).scroll_home(animate=False, immediate=True)
+
+    def _draw_tab(self):
+        """The tab shown, as (pinned board or None, body). Only the fight board
+        is pinned; everything else scrolls (run-tui.md Q11)."""
         if self.finished:
             if self.run_env is not None:
-                board.update(screen.build_run_end(self.view))
-            else:
-                board.update(screen.build_end_screen(self.env, self.env.outcome, self.log_path))
-            panel.update(Text(""))
-            self.query_one("#footer", Static).update(self._footer())
-            return
-
+                return None, screen.build_run_end(self.view)
+            return None, screen.build_end_screen(self.env, self.env.outcome, self.log_path)
         if self.tab == "piles":
             content, self._pile_count = screen.build_piles(self.env, focus=self.focus)
-            board.update(screen.build_fight(self.env, ascii_only=self.ascii_only))
-            panel.update(content)
-        elif self.tab != "game":
-            board.update(screen.build_placeholder(self.tab))
-            panel.update(Text(""))
-        else:
-            self._draw_game_tab(board, panel)
-        self.query_one("#footer", Static).update(self._footer())
+            return self._fight_board(), content
+        if self.tab != "game":
+            return None, screen.build_placeholder(self.tab)
+        return self._draw_game_tab()
 
-    def _draw_game_tab(self, board: Static, panel: Static) -> None:
+    def _fight_board(self):
+        return screen.build_fight(self.env, ascii_only=self.ascii_only)
+
+    def _belt_panel(self):
+        """The open belt's panel, or None when it is closed."""
+        if self.belt_stage == "pick":
+            return screen.build_belt(self.belt(), focus=self.focus)
+        if self.belt_stage == "use":
+            return screen.build_belt_use(self.belt()[self.belt_slot], focus=self.focus)
+        return None
+
+    def _draw_game_tab(self):
         main = self.main_screen()
         focus = self.focus
-        if main == "fight":
-            board.update(screen.build_fight(self.env, ascii_only=self.ascii_only))
-        elif main == "menu":
-            menu_focus = focus if self.belt_stage is None else None
-            board.update(screen.build_menu_panel(self.menu(), focus=menu_focus))
-        else:
-            board.update(screen.build_run_end(self.view))
+        belt = self._belt_panel()
+        if main == "over":
+            return None, screen.build_run_end(self.view)
+        if main == "menu":
+            # The highlight is on the belt while it is open, so the menu
+            # under it shows none.
+            menu = screen.build_menu_panel(self.menu(), focus=focus if belt is None else None)
+            return None, menu if belt is None else Group(menu, belt)
 
-        if self.belt_stage == "pick":
-            panel.update(screen.build_belt(self.belt(), focus=focus))
-            return
-        if self.belt_stage == "use":
-            panel.update(screen.build_belt_use(self.belt()[self.belt_slot], focus=focus))
-            return
-        if main != "fight":
-            panel.update(Text(""))
-            return
+        board = self._fight_board()
+        if belt is not None:
+            return board, belt
 
         # Focus is only meaningful for the list the keys are indexing. While
         # targeting, that list is the enemies — so the hand must NOT also show a
@@ -615,13 +679,16 @@ class MinispireApp(App):
                 prompt.append_text(label)
             prompt.append("   (esc to cancel)", style="dim")
             content = Group(content, prompt)
-        panel.update(content)
+        return board, content
 
     def _footer(self) -> Text:
         if self.finished:
             return Text("  press any key to exit", style="dim")
         if self.tab != "game":
-            return Text("  read-only  ·  g back to the game  ·  q quit", style="dim")
+            # The arrows scroll only where there is nothing to highlight (Q12).
+            scroll = "PgUp/PgDn scroll" if self.option_count() else "up/down PgUp/PgDn scroll"
+            return Text(f"  read-only  ·  {scroll}  ·  g back to the game  ·  q quit",
+                        style="dim")
         count = self.option_count()
         focus = self.focus if count else 0
         parts = [f"<- -> move ({focus + 1}/{count})", "enter select", "0-9 direct"]

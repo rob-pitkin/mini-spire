@@ -110,13 +110,29 @@ class OpenBelt(_Singleton):
     """Open the potion belt (run-tui.md Q8)."""
 
 
+@dataclass(frozen=True)
+class ScrollPage:
+    """Scroll the view a page up (-1) or down (+1), leaving the highlight
+    where it is (Page Up, Page Down; run-tui.md Q12)."""
+
+    delta: int
+
+
+@dataclass(frozen=True)
+class ScrollLine:
+    """Scroll the view a line up (-1) or down (+1). The arrows' meaning where
+    there is nothing to highlight (Rob, 2026-12-21)."""
+
+    delta: int
+
+
 class Quit(_Singleton):
     """Leave the game."""
 
 
 Intent = (
     Select | MoveFocus | MoveRow | Confirm | Cancel | SwitchTab | GoToTab
-    | Decline | OpenBelt | Quit
+    | Decline | OpenBelt | ScrollPage | ScrollLine | Quit
 )
 
 # Textual's key names. Left/right step one option; up/down move a whole row,
@@ -167,7 +183,19 @@ def key_to_intent(
     if key == "b":
         return OpenBelt()
 
+    # Reading acts on nothing, so Page Up and Page Down work in every mode.
+    if key == "pageup":
+        return ScrollPage(-1)
+    if key == "pagedown":
+        return ScrollPage(1)
+
     if option_count <= 0:
+        # Nothing to highlight, so up and down scroll instead (run-tui.md
+        # Q12). Where there is a highlight they move it, and the view follows.
+        if key in _ROW_BACK:
+            return ScrollLine(-1)
+        if key in _ROW_FORWARD:
+            return ScrollLine(1)
         return None
 
     # Movement is allowed everywhere, including the pile view: browsing a pile

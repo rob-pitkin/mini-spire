@@ -12,10 +12,12 @@ and a run's gold as Entangle. The views name every value instead
 from __future__ import annotations
 
 import functools
+import io
 import itertools
 
 from rich.console import Console, Group
 from rich.panel import Panel
+from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
@@ -273,6 +275,29 @@ def copy_playable(env, mask, hand_index: int) -> bool:
 #: reinforces it.
 FOCUS_MARK = "▸"
 FOCUS_STYLE = "bold black on bright_white"
+_FOCUS = Style.parse(FOCUS_STYLE)
+
+
+def _is_focus(segment) -> bool:
+    style = segment.style
+    if FOCUS_MARK in segment.text:
+        return True
+    return (style is not None and style.color == _FOCUS.color
+            and style.bgcolor == _FOCUS.bgcolor)
+
+
+def focus_rows(renderable, width: int) -> tuple[int, int] | None:
+    """The first and last line the highlight is drawn on at `width`, or None.
+
+    Every list draws its highlight with FOCUS_MARK or in FOCUS_STYLE: a card
+    box by its border, a row by its mark (a greyed row keeps the mark and not
+    the style). So the app keeps the highlight in view by finding those lines
+    instead of asking each builder where it put it (run-tui.md §9.2).
+    """
+    console = Console(width=width, file=io.StringIO())
+    lines = console.render_lines(renderable, console.options, pad=False)
+    rows = [y for y, line in enumerate(lines) if any(_is_focus(seg) for seg in line)]
+    return (rows[0], rows[-1]) if rows else None
 
 #: Cards per row in the hand and choice grids. Published because the app moves
 #: focus by whole rows on up/down, and a width it guessed independently would

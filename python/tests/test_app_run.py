@@ -6,6 +6,8 @@ nothing here depends on which card or encounter a seed draws.
 """
 from __future__ import annotations
 
+import io
+
 import numpy as np
 import pytest
 from rich.console import Console
@@ -22,7 +24,7 @@ _NONE_DRAWBACK = _core.NeowDrawback.__members__["None"]
 
 def _text(app, widget_id: str) -> str:
     """What a widget shows, as plain text: its Rich content rendered."""
-    console = Console(width=200, record=True, color_system=None)
+    console = Console(width=200, record=True, color_system=None, file=io.StringIO())
     console.print(app.query_one(f"#{widget_id}", Static).content)
     return console.export_text()
 

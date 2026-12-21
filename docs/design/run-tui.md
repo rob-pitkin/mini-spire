@@ -396,7 +396,41 @@ there is no way out, and a small terminal keeps its state current. Three CLI
 tests in test_play.py. test_keys.py follows the new keys. pytest 273/273,
 C++ 1910/1910. Thirteen mutations of menus.py and app.py, all caught.
 
-### 9.2 Q10: screens taller than the terminal (2026-12-19, open)
+### Scrolling (2026-12-21): Q10-Q12
+
+- The screen is the header, the tab bar, a middle part and the footer. In
+  the middle the fight board's region is pinned on top (in a fight and on
+  the piles tab) and capped at half the middle, and the body under it
+  scrolls. Every other screen (a menu, the run's end, a placeholder tab) is
+  drawn in the body with the board's region hidden, so a menu moved there
+  from the board's widget.
+- After every redraw the body scrolls by the least amount that shows the
+  highlight (`screen.focus_rows`, §9.2). A step or a tab change first sends
+  the body back to its top.
+- Keys: Page Up and Page Down scroll a page in every mode. Up and down
+  scroll a line where there is nothing to highlight, and the read-only
+  footer says which keys scroll.
+- The regions take no focus and bind no keys. A plain `VerticalScroll` is
+  focused on mount and brings Textual's bindings; the app still received
+  the keys keys.py maps, but End and Home scrolled whichever region had
+  focus. A test pins that no widget holds focus.
+- Checked at 100x37: every opening fight over 40 seeds of each pool fits
+  with nothing to scroll, and the board never reached its cap.
+
+Tests: python/tests/test_scroll.py (13): `focus_rows` on a styled line, a
+greyed row by its mark, nothing highlighted, a card box's full height, and
+every list the keys index (the hand and End Turn, the piles, the belt, drink
+or discard, a choice); in the app, an opening hand in a 28-row terminal (the
+minimum lowered for the test) where each option in turn is on screen and
+drawn on the line `focus_rows` found, the board's region unmoved under Page
+Down, Page Down leaving the highlight and the next move returning to it, the
+target prompt, a new tab at its top, no focus and End unbound, a menu in the
+body, and the arrows scrolling a tab with nothing to highlight.
+test_keys.py: 3 parametrized tests, 12 cases. pytest 298/298. Thirteen mutations of app.py, keys.py
+and screen.py, all caught; the one first missed (a focusable region) led to
+the focus test.
+
+### 9.2 Q10: screens taller than the terminal (ruled (a) by Rob, 2026-12-21)
 
 - (a) The board and panel scroll between a fixed header, tab bar and footer,
   and moving the highlight scrolls it into view. One mechanism for every
@@ -406,3 +440,51 @@ C++ 1910/1910. Thirteen mutations of menus.py and app.py, all caught.
 - (c) A minimum size that fits the worst case: about 51 rows for a 10-card
   hand (37 measured for 5 cards, plus two rows of 7-line card boxes; worked
   out, not measured), more for a deck grid over a large deck.
+
+#### What the measurements say about (a)
+
+Measured 2026-12-21 at 100 columns. The header, tab bar and footer take 4
+rows. The fight board took 11 to 14 rows in every opening fight (40 seeds of
+each pool) and 10 to 14 in all 2,250 fight states of 60 random runs. A
+5-card hand's panel is 19 rows and a 7-card hand's 26, so a 7-card hand
+already overflows 37 rows (it happened 18 times in those runs). Random runs
+die in Act 1 and seldom gain powers, so a board with five enemies or a long
+list of powers is not covered by these numbers.
+
+With one scroll region, as (a) is written, highlighting a card in a hand's
+lower rows scrolls the top of the board off, so the enemies' intents are
+hidden while the card is picked. That is the question below.
+
+#### Q11: what stays on screen in a fight (ruled (a) by Rob, 2026-12-21)
+
+- (a) The fight board is pinned under the tab bar, and only the list below
+  it scrolls: the hand, a choice, the belt, the target prompt, the piles. On
+  every other screen everything between the tab bar and the footer scrolls,
+  so a menu moves from the board's widget into the scroll region. At 37 rows
+  the list keeps 19 to 23 rows, two rows of cards. The board is capped at
+  half the space between the tab bar and the footer and scrolls on its own
+  past that, a case not seen in the measurements. Recommended.
+- (b) One region, as (a) is written: simpler, and the board scrolls away
+  under a long hand.
+
+#### Q12: scrolling without moving the highlight (ruled yes by Rob, 2026-12-21)
+
+Page Up and Page Down scroll the region a page, and the mouse wheel scrolls
+it (Textual gives that for free). The next highlight move scrolls back to
+the highlight. Without them, a read-only tab with no highlight (the map and
+relics, steps 3 and 7) could not be scrolled at all. Recommended.
+
+Rob added the arrows (2026-12-21). An arrow cannot both move a highlight and
+scroll, so: where the tab has nothing to highlight, up and down scroll a line;
+everywhere else they move the highlight, which the view follows.
+
+#### How the highlight is kept in view
+
+Every list draws its highlight with `FOCUS_MARK` or in `FOCUS_STYLE`
+(screen.py): a card box by its border's style, a row by its mark, since a
+greyed row keeps the mark and not the style. After each redraw the app
+renders the region's content at its width, finds the first and last lines
+that carry either, and scrolls by the least amount that shows them. The builders keep their return types, and a list that drew its
+highlight another way would fail the test that the highlight is visible.
+Tests: an opening hand (always 5 cards) at a height below the minimum, set
+by the test, so the hand overflows. That needs no particular draw.

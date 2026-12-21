@@ -18,6 +18,8 @@ from minispire.render.keys import (
     MoveRow,
     OpenBelt,
     Quit,
+    ScrollLine,
+    ScrollPage,
     Select,
     SwitchTab,
     key_to_intent,
@@ -157,6 +159,31 @@ def test_confirm_carries_the_index():
     # Confirm reports which option it took rather than leaving the caller to
     # re-read focus, so the two cannot disagree about what was selected.
     assert key_to_intent("enter", mode=Mode.CHOOSE, option_count=2, focus=1).index == 1
+
+
+# --- scrolling (run-tui.md Q12) -------------------------------------------
+
+
+@pytest.mark.parametrize("mode", list(Mode))
+@pytest.mark.parametrize("count", [0, 4])
+def test_page_up_and_down_scroll_in_every_mode(mode, count):
+    # Reading acts on nothing, so a read-only tab takes them too, with or
+    # without a highlight.
+    assert key_to_intent("pageup", mode=mode, option_count=count) == ScrollPage(-1)
+    assert key_to_intent("pagedown", mode=mode, option_count=count) == ScrollPage(1)
+
+
+@pytest.mark.parametrize("mode", list(Mode))
+def test_up_and_down_scroll_where_there_is_nothing_to_highlight(mode):
+    assert key_to_intent("up", mode=mode, option_count=0) == ScrollLine(-1)
+    assert key_to_intent("down", mode=mode, option_count=0) == ScrollLine(1)
+    # Left and right have no scrolling meaning.
+    assert key_to_intent("left", mode=mode, option_count=0) is None
+
+
+@pytest.mark.parametrize("mode", list(Mode))
+def test_up_and_down_move_a_highlight_where_there_is_one(mode):
+    assert key_to_intent("down", mode=mode, option_count=4) == MoveRow(1)
 
 
 # --- unbound keys ----------------------------------------------------------
