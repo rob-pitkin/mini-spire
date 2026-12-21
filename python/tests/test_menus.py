@@ -18,12 +18,21 @@ from minispire.render.app import RunFight
 _NONE_DRAWBACK = _core.NeowDrawback.__members__["None"]
 
 
+def _header(**fields):
+    """A HeaderView at the Ironclad's start: Burning Blood, an empty belt."""
+    header = dict(hp=80, max_hp=80, gold=99, potion_slots=3, potions=[],
+                  relics=[NS(id=_core.RelicId.BurningBlood, icon=-1)])
+    header.update(fields)
+    return NS(**header)
+
+
 def _view(**screens):
     """A RunView with only the given screens set, as run_view() leaves the
     others None."""
     fields = dict(neow=None, reward=None, shop=None, rest=None, event=None,
                   chest=None, grid=None, screen=_core.RunScreen.Room,
-                  phase=_core.Phase.Neow, map=NS(nodes=[], floor=0))
+                  phase=_core.Phase.Neow, map=NS(nodes=[], floor=0),
+                  header=_header(), deck=[])
     fields.update(screens)
     return NS(**fields)
 
@@ -98,7 +107,8 @@ def test_a_reward_skips_its_cards_or_proceeds_past_its_potions():
         cards=[NS(card=_core.CardId.Anger, action=4)], take_max_hp_action=-1,
         potions=[], more_card_rewards=0, decline_action=20))
     assert menus.decline(cards) == (20, "skip")
-    potions = _view(phase=_core.Phase.Reward, reward=NS(
+    full = [NS(id=_core.PotionId.BlockPotion)] * 3
+    potions = _view(phase=_core.Phase.Reward, header=_header(potions=full), reward=NS(
         cards=[], take_max_hp_action=-1,
         potions=[NS(id=_core.PotionId.FirePotion, action=-1)],
         more_card_rewards=0, decline_action=20))
@@ -106,6 +116,115 @@ def test_a_reward_skips_its_cards_or_proceeds_past_its_potions():
     menu = menus.build_menu(potions)
     assert not menu.buttons[0].enabled
     assert any("belt full" in note for note in menu.notes)
+
+
+def _potion_reward(header):
+    return _view(phase=_core.Phase.Reward, header=header, reward=NS(
+        cards=[], take_max_hp_action=-1, more_card_rewards=0, decline_action=20,
+        potions=[NS(id=_core.PotionId.FirePotion, action=-1)]))
+
+
+def test_a_greyed_potion_says_why():
+    # §9.4: the view greys a potion reward under Sozu and with the belt full.
+    sozu = [NS(id=_core.RelicId.BurningBlood, icon=-1), NS(id=_core.RelicId.Sozu, icon=-1)]
+    full = [NS(id=_core.PotionId.BlockPotion)] * 3
+    assert menus.potion_note(_potion_reward(_header(relics=sozu))) == "Sozu: potions cannot be obtained"
+    assert "belt full" in menus.potion_note(_potion_reward(_header(potions=full)))
+    # Sozu with a full belt: Sozu, since discarding would not help.
+    assert "Sozu" in menus.potion_note(_potion_reward(_header(relics=sozu, potions=full)))
+    takeable = _potion_reward(_header())
+    takeable.reward.potions[0].action = 7
+    assert menus.potion_note(takeable) is None
+
+
+def test_singing_bowls_row_states_the_engines_amount():
+    view = _view(phase=_core.Phase.Reward, reward=NS(
+        cards=[NS(card=_core.CardId.Anger, action=4)], take_max_hp_action=9,
+        potions=[], more_card_rewards=2, decline_action=20))
+    menu = menus.build_menu(view)
+    assert menu.buttons[1].label == f"Singing Bowl: gain {_core.SINGING_BOWL_MAX_HP} Max HP instead"
+    assert menu.buttons[1].action == 9
+    assert "2 more card rewards after this one" in menu.notes
+
+
+# ------------------------------------------------------------ deck grids
+
+
+def _grid(kind, *, picks=1, relic=None, event=None, neow=False, service=None, staged=()):
+    return NS(kind=kind, picks=picks, relic=relic, event=event, neow=neow,
+              service=service or _core.DeckChoiceService.__members__["None"],
+              staged=list(staged), candidates=[], cancel_action=-1)
+
+
+def test_every_grid_kind_has_a_verb():
+    kinds = set(_core.RunScreenKind.__members__) - {"CardReward"}
+    assert set(menus.GRID_VERBS) == kinds
+    services = set(_core.DeckChoiceService.__members__) - {"None"}
+    assert set(menus.SERVICE_NAMES) == services
+
+
+def test_a_grids_title_names_its_kind_its_picks_and_what_opened_it():
+    K = _core.RunScreenKind
+    assert menus.grid_title(_grid(K.Upgrade, service=_core.DeckChoiceService.Smith)) == "Upgrade a card · Smith"
+    assert menus.grid_title(_grid(K.Remove, picks=2, neow=True)) == "Remove 2 cards · Neow"
+    assert menus.grid_title(_grid(K.Bottle, relic=_core.RelicId.BottledFlame)) == "Bottle a card · Bottled Flame"
+    assert menus.grid_title(_grid(K.TransformAndUpgrade, picks=3, relic=_core.RelicId.Astrolabe)) == (
+        "Transform and upgrade 3 cards · Astrolabe")
+    assert menus.grid_title(_grid(K.Remove, service=_core.DeckChoiceService.ShopRemoval)) == (
+        "Remove a card · The merchant")
+    event = menus.grid_title(_grid(K.Offer, event=_core.EventId.BonfireSpirits))
+    assert event == f"Offer a card · {_core.event_name(_core.EventId.BonfireSpirits)}"
+
+
+def test_a_grid_lists_what_is_staged():
+    view = _view(grid=_grid(_core.RunScreenKind.Remove, picks=2, neow=True,
+                            staged=[_core.CardId.Strike]))
+    assert menus.build_menu(view).notes == ["Choose 2 cards", "Selected: Strike"]
+
+
+# ------------------------------------------------------------ the changes
+
+
+def _seen(header, deck=()):
+    return NS(header=header, deck=[NS(card=c, bottled=False) for c in deck])
+
+
+def test_nothing_changed_is_no_line():
+    view = _seen(_header(), [_core.CardId.Strike])
+    assert menus.changes(view, view) == []
+
+
+def test_the_changes_read_gold_hp_relics_potions_and_cards():
+    C = _core.CardId
+    before = _seen(_header(), [C.Strike, C.Strike, C.Bash])
+    after = _seen(_header(gold=116, hp=86, max_hp=88,
+                          relics=[NS(id=_core.RelicId.BurningBlood, icon=-1),
+                                  NS(id=_core.RelicId.Anchor, icon=-1)],
+                          potions=[NS(id=_core.PotionId.FirePotion)]),
+                  [C.Strike, C.BashPlus, C.Anger])
+    assert menus.changes(before, after) == [
+        "Gold +17", "Max HP +8", "HP +6", "Obtained Anchor", "Obtained Fire Potion",
+        "Upgraded Bash", "Removed Strike", "Added Anger"]
+
+
+def test_losses_are_changes_too():
+    C = _core.CardId
+    before = _seen(_header(potions=[NS(id=_core.PotionId.FirePotion)]),
+                   [C.Strike, C.Strike, C.Defend])
+    after = _seen(_header(gold=0, max_hp=72, hp=72, relics=[NS(id=_core.RelicId.Anchor, icon=-1)]),
+                  [C.Defend])
+    assert menus.changes(before, after) == [
+        "Gold -99", "Max HP -8", "HP -8", "Obtained Anchor", "Lost Burning Blood",
+        "Fire Potion gone", "Removed Strike x2"]
+
+
+def test_a_card_and_its_upgrade_both_added_is_no_upgrade():
+    # Upgraded means one left while its upgrade arrived. Two arriving is two
+    # cards added.
+    C = _core.CardId
+    before = _seen(_header(), [C.Strike])
+    after = _seen(_header(), [C.Strike, C.Bash, C.BashPlus])
+    assert menus.changes(before, after) == ["Added Bash", "Added Bash+"]
 
 
 def test_a_screen_with_no_way_out_has_none():

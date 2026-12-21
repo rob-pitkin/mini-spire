@@ -9,6 +9,9 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <algorithm>
+#include <stdexcept>
+
 #include "card.h"
 #include "combat_env.h"
 #include "combat_state.h"
@@ -904,6 +907,8 @@ PYBIND11_MODULE(_core, m) {
   // §9.3).
   m.attr("MAP_HEIGHT") = kMapHeight;
   m.attr("MAP_WIDTH") = kMapWidth;
+  // Singing Bowl's Max HP, for its button on the reward screen (§9.4).
+  m.attr("SINGING_BOWL_MAX_HP") = kSingingBowlMaxHp;
   m.def("combat_obs_scale", [] { return to_numpy(CombatEnv::obs_scale()); },
         "CombatEnv's fixed per-float scales (run-env.md §6, N1): divide the "
         "raw observation by these. A copy.");
@@ -1544,4 +1549,31 @@ PYBIND11_MODULE(_core, m) {
       .def_property_readonly("floor", [](const RunEnv& e) { return e.state().floor; })
       .def_property_readonly("outcome", [](const RunEnv& e) { return e.state().outcome; })
       .def_property_readonly("boss", [](const RunEnv& e) { return e.state().boss; });
+
+  // A run at Neow whose slot for `bonus` offers exactly that blessing, for
+  // tests that need a known screen after Neow (a card reward, a deck grid, a
+  // known change). Built rather than rolled: which blessings a seed rolls is
+  // a draw (CLAUDE.md, no test may depend on one). Only a blessing the game
+  // can offer is built: the drawback is slot 2's alone, and must not be one
+  // that rules the bonus out (neow_bonus_options).
+  m.def(
+      "neow_fixture_run_env",
+      [](uint64_t seed, NeowBonus bonus, NeowDrawback drawback) {
+        const int slot = neow_slot(bonus);
+        if ((slot == 2) != (drawback != NeowDrawback::None)) {
+          throw std::invalid_argument(
+              "only slot 2's blessings have a drawback");
+        }
+        const std::vector<NeowBonus> offered =
+            neow_bonus_options(slot, drawback);
+        if (std::find(offered.begin(), offered.end(), bonus) == offered.end()) {
+          throw std::invalid_argument("the drawback rules this bonus out");
+        }
+        RunState run = RunState::start(seed);
+        run.neow_blessings[slot] = NeowBlessing{bonus, drawback};
+        return RunEnv(std::move(run));
+      },
+      py::arg("seed"), py::arg("bonus"),
+      py::arg("drawback") = NeowDrawback::None,
+      "A RunEnv at Neow offering (bonus, drawback) in its slot. For tests.");
 }

@@ -20,8 +20,9 @@ docstring.
 The screen (docs/design/run-tui.md §4.4): a header and a tab bar on every
 tab, then the tab. Only the game tab acts; the others are read-only. In a run
 the game tab is the fight screen during a fight, the map while a room is
-chosen, and otherwise the screen on top as a menu (Q7) until each screen gets
-its own drawing.
+chosen, the reward screen and the deck grids (step 4), and otherwise the
+screen on top as a menu (Q7) until each screen gets its own drawing. Outside
+a fight, the tab bar says what the last step changed (Q17, Q18).
 
 Between the tab bar and the footer the screen scrolls (Q10). In a fight the
 board is pinned and the list under it scrolls (Q11), and after every redraw
@@ -64,16 +65,18 @@ EXIT_WIN = 0
 EXIT_LOSS = 1
 EXIT_QUIT = 2
 
-#: The smallest terminal the screens fit, columns x rows (run-tui.md §8),
-#: measured 2026-12-19 from the drawn screens. Rows: the tallest opening fight
-#: over 40 seeds of each encounter pool, a 5-card hand, took 37 at every width
-#: from 70 to 120. Columns: at 100 a three-enemy board draws its HP bars in
-#: full (at 80 they are cut short; the numbers still show). A bigger hand, a
-#: long choice or a long menu is taller than this and scrolls (run-tui.md
-#: Q10). Below the minimum the app says so rather than drawing a broken
-#: screen.
+#: The smallest terminal the screens fit, columns x rows (run-tui.md §8).
+#: Rows, measured 2026-12-21 (Q19): the tallest opening fight over 40 seeds of
+#: each encounter pool, a 5-card hand, is 33 rows of board and hand, and a
+#: run's header, tab bar and footer take 5 (the header is HP and gold, the
+#: belt, and the relics), so 38. The single fight's header has no relics line
+#: and needs 37; 37 was the minimum until runs became the default. Columns:
+#: at 100 a three-enemy board draws its HP bars in full (at 80 they are cut
+#: short; the numbers still show). A bigger hand, a long choice, a long menu,
+#: or a relics line that wraps is taller than this and scrolls (Q10). Below
+#: the minimum the app says so rather than drawing a broken screen.
 MIN_COLUMNS = 100
-MIN_ROWS = 37
+MIN_ROWS = 38
 
 
 def resolve_play_action(env, hand_index: int,
@@ -153,6 +156,8 @@ class MinispireApp(App):
     #board { height: auto; }
     #panel { height: auto; }
     #footer { height: auto; color: $text-muted; }
+    /* One line whatever the change line holds (Q18), cut with an ellipsis. */
+    #tabs { height: 1; text-wrap: nowrap; text-overflow: ellipsis; }
     """
 
     def __init__(
@@ -165,15 +170,19 @@ class MinispireApp(App):
         log: bool = True,
         env: MinispireEnv | None = None,
         run: bool = False,
+        run_env=None,
     ) -> None:
         super().__init__()
         # `env`: a fight already set up, which the app plays as it stands
         # instead of resetting, as make_two_enemy_env returns one. For tests
         # that need a particular shape of fight; pool and deck do not apply.
         self._prepared = env is not None
+        # `run_env`: a run already set up (neow_fixture_run_env), played as it
+        # stands instead of reset, for tests that need a known screen.
+        self._prepared_run = run_env is not None
         self.run_env = None
-        if run:
-            self.run_env = _core.RunEnv()
+        if run or run_env is not None:
+            self.run_env = run_env if run_env is not None else _core.RunEnv()
             env = RunFight(self.run_env)
         elif env is None:
             kwargs = {}
@@ -204,6 +213,8 @@ class MinispireApp(App):
         self._action_map: list = []
         self._pile_count = 0
         self._panel_content = Text("")  # what the body shows, for _follow_focus
+        # What the last step changed (Q17), shown on the tab bar (Q18).
+        self._changes: list[str] = []
         self.exit_code = EXIT_QUIT
         # Human games are the only expert trajectories this project has, so a
         # fight played and not recorded is data thrown away. Off in tests,
@@ -240,7 +251,8 @@ class MinispireApp(App):
 
     def on_mount(self) -> None:
         if self.run_env is not None:
-            self.run_env.reset(self._seed)
+            if not self._prepared_run:
+                self.run_env.reset(self._seed)
             self.obs = np.asarray(self.run_env.obs())
             self.view = self.run_env.view()
         elif self._prepared:
@@ -536,9 +548,11 @@ class MinispireApp(App):
         self.focus = 0
         self._scroll_home()
         if self.run_env is not None:
+            before = self.view
             obs, _reward, terminated, truncated, _info = self.run_env.step(action)
             self.obs = np.asarray(obs)
             self.view = self.run_env.view()
+            self._changes = menus.changes(before, self.view)
             if terminated or truncated:
                 won = self.run_env.outcome == _core.Outcome.Won
                 self.exit_code = EXIT_WIN if won else EXIT_LOSS
@@ -575,7 +589,10 @@ class MinispireApp(App):
             header.update(screen.build_header(self.view.header))
         else:
             header.update(screen.build_fight_header(self.env))
-        tabs.update(screen.build_tabs(self.tabs(), self.tab))
+        # What the last step changed (Q17), on the tab bar where it never
+        # scrolls (Q18). Not in a fight, whose board shows what happens.
+        changes = self._changes if self.main_screen() != "fight" else []
+        tabs.update(screen.build_tabs(self.tabs(), self.tab, changes))
         board, panel = self._draw_tab()
         footer = self._footer()
         if self._too_small():
@@ -659,12 +676,19 @@ class MinispireApp(App):
             # press the menu's buttons.
             menu = self.menu()
             menu_focus = focus if belt is None else None
+            pinned = None
             if menus.choosing_path(self.view):
                 drawn = screen.build_map(self.view.map, title=menu.title,
                                          numbered=True, focus=menu_focus)
+            elif self.view.reward is not None:
+                drawn = screen.build_reward(self.view, menu, focus=menu_focus)
+            elif self.view.grid is not None:
+                # The highlighted card in full, pinned where the fight board
+                # goes, so it stays in view however far the list scrolls.
+                pinned, drawn = screen.build_grid(self.view, menu, focus=menu_focus)
             else:
                 drawn = screen.build_menu_panel(menu, focus=menu_focus)
-            return None, drawn if belt is None else Group(drawn, belt)
+            return pinned, drawn if belt is None else Group(drawn, belt)
 
         board = self._fight_board()
         if belt is not None:

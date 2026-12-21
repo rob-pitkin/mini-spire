@@ -701,13 +701,20 @@ TAB_LABELS = {"game": "g Game", "map": "m Map", "deck": "d Deck",
               "relics": "r Relics", "piles": "p Piles"}
 
 
-def build_tabs(tabs: list[str], current: str) -> Text:
+def build_tabs(tabs: list[str], current: str, changes: list[str] | None = None) -> Text:
+    """The tab bar. On its right, what the last step changed (Q17, Q18) in
+    place of the switching hint. The app's CSS keeps it to one line, cut
+    with "…" where the terminal ends."""
     out = Text()
     for name in tabs:
         label = f" {TAB_LABELS[name]} "
         out.append(label, style="bold black on bright_white" if name == current else "dim")
         out.append(" ")
-    out.append("   Tab / Shift-Tab to switch", style="dim")
+    if changes:
+        out.append("   ")
+        out.append_text(build_changes(changes))
+    else:
+        out.append("   Tab / Shift-Tab to switch", style="dim")
     return out
 
 
@@ -916,3 +923,74 @@ def build_map(map_view, *, title: str = "Map", numbered: bool = False,
     grid.add_row(Text("\n").join(lines),
                  _map_legend(numbered, marked=bool(choices) and not numbered))
     return Panel(grid, title=title.upper(), border_style="bright_blue")
+
+
+# --- Rewards and the deck grids (run-tui.md §9.4) ---------------------------
+
+
+def _printed_cost(card) -> int:
+    """A card's cost out of a fight: rewards and the master deck carry no
+    fight's cost changes, so it is the printed one (run-env.md §2.3)."""
+    return _core.card_data(card).cost
+
+
+def build_changes(changes: list[str]) -> Text:
+    """What the last step changed (Q17), for the tab bar (Q18)."""
+    return Text(" · ".join(changes), style="bold cyan")
+
+
+def build_reward(view, menu, *, focus: int | None = None) -> Panel:
+    """The reward screen: the card reward as card boxes, then Singing Bowl's
+    row and the potions, numbered as `menu`'s buttons are (menus.build_menu
+    lists them in this order)."""
+    reward = view.reward
+    n_cards = len(reward.cards)
+    body: list = [Text(note, style="cyan") for note in menu.notes]
+    if n_cards:
+        if body:
+            body.append(Text(""))
+        body.append(Text("Choose a card for your deck", style="bold white"))
+        body.append(_card_grid([
+            build_card_box(option.card, _printed_cost(option.card), index=i,
+                           focused=(i == focus), dim=not menu.buttons[i].enabled)
+            for i, option in enumerate(reward.cards)
+        ]))
+    index = n_cards
+    if reward.take_max_hp_action >= 0:
+        button = menu.buttons[index]
+        body.append(_numbered(index, button.label, enabled=button.enabled, focus=focus))
+        index += 1
+    if len(reward.potions) > 0:
+        body += [Text(""), Text("Potions", style="bold")]
+        for button in menu.buttons[index:]:
+            body.append(_numbered(index, button.label, enabled=button.enabled, focus=focus))
+            index += 1
+    if not menu.buttons:
+        body.append(Text("(nothing left to take)", style="dim"))
+    return Panel(Group(*body), title="REWARDS", border_style="yellow")
+
+
+def build_grid(view, menu, *, focus: int | None = None) -> tuple[Table | None, Panel]:
+    """A choice over the deck (Q16 (b)): one line per card in the body, and
+    the highlighted card drawn in full for the pinned region above, beside
+    its upgraded form on an Upgrade grid. Returns (pinned or None, body)."""
+    grid = view.grid
+    body: list = [Text(note, style="cyan") for note in menu.notes]
+    body.append(Text(""))
+    for i, (button, option) in enumerate(zip(menu.buttons, grid.candidates)):
+        label = f"{_core.card_name(option.card):<20}{{{cost_str(_printed_cost(option.card))}}}"
+        body.append(_numbered(i, label, enabled=button.enabled, focus=focus))
+    if len(grid.candidates) == 0:
+        body.append(Text("(nothing to choose)", style="dim"))
+    panel = Panel(Group(*body), title=menu.title.upper(), border_style="yellow")
+
+    if focus is None or not 0 <= focus < len(grid.candidates):
+        return None, panel
+    card = grid.candidates[focus].card
+    boxes: list = [build_card_box(card, _printed_cost(card))]
+    if grid.kind == _core.RunScreenKind.Upgrade:
+        upgraded = _core.upgraded_card(card)
+        boxes += [Text("\n\n  ->"), build_card_box(upgraded, _printed_cost(upgraded))]
+    pinned = Table.grid(padding=(0, 2))
+    pinned.add_row(*boxes)
+    return pinned, panel

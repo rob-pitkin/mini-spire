@@ -175,7 +175,9 @@ and action. Human runs are the only expert trajectories the project has.
 The map is the tallest screen: 15 floors, plus the header and the tab bar.
 Below the minimum size, the app says what size it needs instead of drawing a
 broken screen. The minimum is measured in step 2 (§9) from the drawn screens,
-not guessed here.
+not guessed here. It is 100x38 (Q19, 2026-12-21): a run's tallest opening
+fight, with the run's 3-line header. It was 37 when measured on single
+fights, whose header is 2 lines.
 
 ## 9. Build order
 
@@ -618,3 +620,253 @@ The Neow screen is nothing but its text: 19 bonuses and 4 drawbacks.
   button text (Q6(a)) and sourced from the wiki with NeowReward.java's
   numbers. This moves Neow's part of #78 forward. Recommended.
 - (b) Show the names ("Two Fifty Gold (cost: Curse)") until #78 lands.
+
+### 9.4 Step 4: rewards and the deck grids (2026-12-21; Q16 and Q17 ruled (b) by Rob, 2026-12-21)
+
+Both screens keep `menus.build_menu`'s buttons as the option list, as the
+map does, so the coverage test is unchanged and the drawing only reads it.
+
+#### The reward screen
+
+`RewardView`: the card reward, Singing Bowl's Max HP, the potions waiting,
+how many card rewards follow this one (Prayer Wheel, Orrery), and the way
+out. It is on top after a fight, and over Neow, an event, a campfire (Dream
+Catcher) or a shop (Orrery); the drawing is the same everywhere. Drawn from
+the real card boxes (a prototype):
+
+```
+╭──────────────────────────────── REWARDS ─────────────────────────────────╮
+│ Choose a card for your deck        1 more card reward after this one     │
+│                                                                          │
+│ ╭─── (0) Anger  {0} ───╮ ╭─── (1) Clash  {0} ───╮ ╭─ (2) Uppercut  {2} ──╮ │
+│ │ Deal 6 damage. Add a │ │ Can only be played   │ │ Deal 13 damage.      │ │
+│ │ copy of this card    │ │ if every card in     │ │ Apply 1 Weak. Apply  │ │
+│ │ into your discard    │ │ your hand is an      │ │ 1 Vulnerable.        │ │
+│ │ pile.                │ │ Attack. Deal 14      │ │                      │ │
+│ │                      │ │ damage.              │ │                      │ │
+│ ╰──────────────────────╯ ╰──────────────────────╯ ╰──────────────────────╯ │
+│    (3) Singing Bowl: gain 2 Max HP instead                               │
+│                                                                          │
+│ Potions                                                                  │
+│    (4) Fire Potion                                                       │
+│    (5) Block Potion                                                      │
+│ Potion belt full: discard one (b) to take a potion                       │
+╰──────────────────────────────────────────────────────────────────────────╯
+```
+
+- The cards are card boxes, as on the fight's choice screen: name, cost and
+  text. Then numbered rows: Singing Bowl's option, with its 2 bound from
+  `kSingingBowlMaxHp` rather than written into the TUI, and the potions by
+  name (their text comes with #78).
+- A greyed potion says why. Today's note says the belt is full whenever any
+  potion is greyed, which is wrong under Sozu, where the view greys every
+  potion too (run_view.h). The note is chosen from the header: a full belt
+  (potions held equal to the slots) or Sozu held.
+- `s` skips the cards, or with only potions left proceeds (Q9, unchanged).
+  The arrows move one option at a time: the screen holds at most 4 cards
+  (Question Card), Singing Bowl's row and the potions.
+- Height: a card row is 7 lines, and the screen above is 17 with its
+  border (counted from the prototype), so it fits the 33-row middle with
+  room for a second row of cards.
+
+#### The deck grids
+
+`GridView`: the kind (Bottle, Remove, Transform, Astrolabe's transform and
+upgrade, Upgrade, Offer, Store, Duplicate), what opened it (a relic, an
+event, Neow, or a service: the shop's removal, Smith, Toke), the picks, the
+picks staged, the candidates, and a cancel for the services.
+
+- **Title:** the kind as a verb and the source: "Upgrade a card · Smith",
+  "Remove 2 cards · Neow", "Bottle a card · Bottled Flame".
+- **Prompt:** "Choose 2 cards", then the picks staged so far ("Selected:
+  Strike", the fight's choice screen's word). A staged copy drops out of the candidates, and another copy of
+  the same card stays listed while the deck has one (`choice_can_take`).
+- **One entry per card id.** The candidates are distinct ids, as the action
+  space addresses copies (v2-spec §6.5): five Strikes are one entry.
+- **The upgrade preview.** On an Upgrade grid (Smith, Neow's upgrade, an
+  event's), the highlighted card and its upgraded form (`upgraded_card`) are
+  drawn side by side, pinned above the grid in the region the fight board
+  uses (Q11). StS shows the same pair after the card is clicked, on a
+  confirm screen (GridCardSelectScreen: `forUpgrade` sets
+  `upgradePreviewCard` to an upgraded copy). Our pick resolves when it is
+  made, with no confirm, so the TUI shows the pair before the pick instead.
+  Astrolabe's grid has no preview: what each card becomes is random.
+- `s` cancels a service's grid (Q9, unchanged).
+
+#### What a step gained: the gold and relics a reward gave
+
+Step 1 found that the engine takes gold and relic rewards with no action
+(v2-spec §6.4: "the engine awards it — no decision, no action"), so the
+reward view has no row for them. A chest does the same, and goes straight
+to the map (`open_chest`). In StS each is a row on the reward screen that
+is clicked to take: "17 Gold", with Golden Idol's bonus in brackets, and
+the relic's name (RewardItem.java). Without a row, a player learns what an
+elite dropped only by reading the header.
+
+#### Q16: how a deck grid is drawn (ruled (b) by Rob, 2026-12-21)
+
+The starting deck is 3 distinct cards, and each card taken adds at most one
+more. Act 1 has 15 floors before the boss, and a floor's rewards give at
+most one card (two with Prayer Wheel), plus Neow's. So a player who takes a
+card on most floors has 10 to 20 distinct cards near the boss. The middle
+is 33 rows at 100x37, and 26 under an upgrade preview.
+
+- (a) Card boxes three across, as the fight's choice screen draws them.
+  Every card's text is on screen at once. 7 lines per row of 3, so up to
+  12 cards fit (9 under the preview); a longer deck scrolls, with the view
+  following the highlight.
+- (b) One line per card (name and cost), with the highlighted card drawn
+  in full in the pinned region above, beside its upgrade on an Upgrade
+  grid. Only that card's text shows at a time. 29 cards fit (22 under the
+  preview), so no Act 1 deck scrolls. Recommended: a grid is a choice over
+  the whole deck, the names are what a player scans, and the card being
+  considered is drawn in full where it cannot scroll away.
+
+```
+╭───── Bash  {2} ──────╮        ╭───── Bash+  {2} ─────╮
+│ Deal 8 damage. Apply │        │ Deal 10 damage.      │
+│ 2 Vulnerable.        │    ->  │ Apply 3 Vulnerable.  │
+╰──────────────────────╯        ╰──────────────────────╯
+╭──────────────── UPGRADE A CARD · SMITH ────────────────╮
+│ Choose 1 card                                          │
+│                                                        │
+│    (0) Strike            {1}                           │
+│    (1) Defend            {1}                           │
+│  ▸ (2) Bash              {2}                           │
+│    (3) Anger             {0}                           │
+╰────────────────────────────────────────────────────────╯
+```
+
+The deck tab (step 7) is a read-only view of the same cards, so whichever
+form is chosen here is the deck tab's too.
+
+#### Q17: showing what a reward gave (ruled (b) by Rob, 2026-12-21)
+
+- (a) The engine records what each reward screen gave (its gold, with
+  Golden Idol's bonus, and its relics), and the reward screen shows them as
+  rows already taken. This is StS's layout. It adds `RunState` fields only
+  the TUI reads, cleared when the screen closes; a chest and an event give
+  things with no reward screen, so each needs its own record and a place
+  to show it.
+- (b) After every step outside a fight, the top of the body says what
+  changed: "Gold +17 · Obtained Anchor · HP +6". Python compares the view
+  before the step with the view after it: gold, HP, Max HP, relics,
+  potions, and cards added to or removed from the deck ("Upgraded Bash"
+  where a card left and its upgrade arrived). One rule covers a fight's
+  rewards, a chest, an event, Neow and the shop, with no engine change, and
+  it cannot disagree with the state because it is read from the state. It
+  shows net changes, not their sources: a fight's last step shows the gold
+  and Burning Blood's heal together. Recommended.
+- (c) Nothing: the header's gold and relics show the result.
+
+#### Q18: where the change line goes (found while building step 4; ruled (a) by Rob, 2026-12-21)
+
+The middle is 32 rows in a run at 100x37, not the 33 that §9.3 used: a
+run's header is 3 lines (HP and gold, the potions, the relics), where the
+single fight's is 2. Measured with the app (header 3, tab bar 1, footer 1).
+The map is 32 lines, so it fits exactly and leaves no row for Q17's line
+above it. The relics line also wraps once the relic names pass 100
+columns, so the header can grow by a line or more later in a run.
+
+The 37-row minimum (§8) has the same error: it was measured on single
+fights (2-line header), where the tallest opening fight needed exactly 37
+rows. In a run the same fight needs 38, so at 37 it scrolls by one line.
+Scrolling (Q10) handles it, but §8's claim that the opening fights fit is
+true only for the single fight.
+
+- (a) The tab bar's right-hand side, in place of the "Tab / Shift-Tab to
+  switch" hint while there is a change to show. It never scrolls, takes no
+  row and is on every tab. The bar's tabs take 37 columns, which leaves
+  about 60 for the line; a longer one is cut with "…".
+- (b) The bottom border of the screen's panel, as its subtitle: no row
+  either, but it scrolls with a screen taller than the view.
+- (c) As designed, at the top of the body, with the minimum raised to 38
+  rows. The map and the line then fit, and so does a run's tallest opening
+  fight. A relics line that wraps still pushes the map into scrolling by a
+  line, and the view following a low highlight then hides the change line.
+
+#### Q19: the minimum height (found with Q18; ruled (a) by Rob, 2026-12-21)
+
+- (a) Raise the minimum to 38 rows, so a run's tallest opening fight fits
+  unscrolled, as §8 meant the minimum to guarantee. A run is what
+  `minispire-play` opens now; the single fight is behind `--fight`.
+  Recommended.
+- (b) Keep 37, and correct §8 to say a run's tallest opening fight scrolls
+  by a line there.
+
+#### Q20: numbered card boxes cut their cost (open; found while building step 4)
+
+A numbered card box's title is "(0) Name  {cost}" on a box 24 wide, and
+inside a grid the title is cut to the box: "(0) Searing Blow  {─". Counted
+over every card id drawn numbered in a grid: 134 of the 271 lose their
+cost. This predates step 4 (the fight's choice screen draws numbered
+boxes), and the reward screen now shows it on most card rewards. Rich
+needs about 5 columns of border beside a title, and the longest numbered
+title, "(9) Jack of All Trades+  {0}", is 28 characters.
+
+- (a) Boxes 32 wide with one space before the cost: every title fits, but
+  three across are 98 columns, so a panel around them must drop its side
+  padding to fit 100 columns.
+- (b) The number moves to the box's bottom border, and the title is "Name
+  {cost}", at most 23 characters, on boxes 28 wide. Counted: no card id is
+  cut, and three across are 90 columns inside a padded panel. The
+  highlight is the box's border style, so `focus_rows` is unaffected, and
+  box heights do not change (a wider box wraps its text into no more
+  lines). Recommended.
+- (c) Keep 24 and cut the name instead of the cost ("(0) Jack of All
+  Tr… {0}"). The cost always shows, but long names are cut on the screens
+  where the player stops to read.
+
+### Step 4 (2026-12-21): rewards and the deck grids (§9.4, Q16–Q19)
+
+- **The reward screen**, `screen.build_reward`: the notes (card rewards to
+  come, why a potion is greyed), "Choose a card for your deck", the cards
+  as card boxes, Singing Bowl's row ("gain 2 Max HP instead", the 2 bound
+  as `_core.SINGING_BOWL_MAX_HP`), then "Potions" and their rows. The
+  numbers are `build_menu`'s buttons, in that order. The notes sit at the
+  top, as on every menu panel, where §9.4's mockup put the potion note
+  under the potions.
+- **The potion note** (`menus.potion_note`) says Sozu when Sozu is held,
+  else that the belt is full. The engine keeps nothing waiting under Sozu
+  (`offer_potion_rewards`), so the Sozu note covers the case run_view.h
+  states rather than one a run is known to reach. Potions that all fit
+  the belt are taken with no screen (the same function), so a potion row
+  appears only when the belt is short of room.
+- **The deck grids (Q16 (b))**, `screen.build_grid`: one line per
+  candidate, name and printed cost, under a title from `menus.grid_title`
+  ("Upgrade a card · Neow"; the services are "The merchant", "Smith",
+  "Toke"), with "Choose N cards" and "Selected: …". The highlighted card
+  is drawn in full in the pinned region, beside its upgrade on an Upgrade
+  grid; Astrolabe's grid shows the card alone.
+- **The change line (Q17 (b), Q18 (a))**: `menus.changes` compares the
+  views before and after each step: gold, Max HP, HP, relics obtained and
+  lost, potions obtained and gone, cards upgraded (one left while its
+  upgrade arrived), removed and added, copies counted ("Removed Strike
+  x2"). It shows on the tab bar in place of the switching hint, on every
+  tab, except during a fight. The bar is held to one line by CSS
+  (`text-wrap: nowrap; text-overflow: ellipsis`): Rich's own `no_wrap` on
+  the Text did not stop the wrap.
+- **The minimum (Q19 (a))** is 100x38. Measured 2026-12-21: the tallest
+  opening fight over 40 seeds of each pool is 33 rows of board and hand; a
+  single fight's chrome is 4 rows and a run's 5 (checked on the first fight
+  of 40 runs).
+- **A test fixture**, `_core.neow_fixture_run_env(seed, bonus, drawback)`:
+  a run at Neow offering that blessing in its slot, refusing any the game
+  cannot offer. `MinispireApp(run_env=…)` plays a run as it stands. The app
+  tests reach a grid, a card reward or a known change through it, never
+  through a seed's roll.
+- Found while building: Q18, Q19 (ruled), and Q20 (open).
+
+Tests: test_rewards.py (15): the reward's numbering and highlights, a
+grid's lines and highlight, the pinned card, the upgrade pair and its
+absence on Astrolabe's grid, the tab bar's line, the fixture's refusals;
+in the app, a blessing's change on the tab bar (and none in a fight), an
+upgrade grid with its preview pinned and the upgrade made, a two-pick
+grid, Neow's card reward, potions that fit taken and named, a long line
+cut with "…", and the minimum against a run's chrome plus the tallest
+opening fight. test_menus.py (9 new, 1 changed): the potion notes, Singing
+Bowl's amount, every grid kind's verb and service's name, grid titles, the
+staged picks, and the change line. pytest 337 (313 + 24). Mutations: 22 Python and 2
+on the fixture's checks, all caught; three were first missed (the potion
+rows' numbering, the change line in a fight, the minimum), and each led to
+a sharper test.
