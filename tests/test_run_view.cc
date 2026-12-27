@@ -219,6 +219,135 @@ TEST(RunView, TheCampfireGreysOutWhatItCannotDo) {
   EXPECT_EQ(v.rest->leave_action, -1) << "only when nothing can be used";
 }
 
+RunState at_campfire(int max_hp, int hp, std::vector<RelicId> relics = {}) {
+  RunState run = on_the_map();
+  run.phase = Phase::Rest;
+  run.max_hp = max_hp;
+  run.hp = hp;
+  for (RelicId id : relics) run.relics.push_back(HeldRelic{id});
+  return run;
+}
+
+const RestOptionView& rest_button(const RunView& v, RestOption option) {
+  for (const RestOptionView& o : v.rest->options) {
+    if (o.option == option) return o;
+  }
+  throw std::logic_error("no such campfire button");
+}
+
+TEST(RunView, RestsNumbersAreWhatRestingHeals) {
+  // run-tui.md Q22. 89 x 0.3 is 26.7, so truncating (RestOption's `(int)`)
+  // and rounding differ; Regal Pillow's 15 is a second number, as RestOption's
+  // button gives it.
+  for (const bool pillow : {false, true}) {
+    RunState run = at_campfire(89, 10);
+    if (pillow) run.relics.push_back(HeldRelic{RelicId::RegalPillow});
+    const RestOptionView rest = rest_button(run_view(run), RestOption::Rest);
+    EXPECT_EQ(rest.heal_amount, 26);
+    EXPECT_EQ(rest.regal_pillow_heal, pillow ? kRegalPillowHeal : 0);
+    ASSERT_TRUE(run.rest_heal());
+    EXPECT_EQ(run.hp, 10 + rest.heal_amount + rest.regal_pillow_heal);
+  }
+  // The button states the heal uncapped, as StS's does: at full HP it still
+  // reads 26, and resting then heals nothing.
+  RunState full = at_campfire(89, 89);
+  EXPECT_EQ(rest_button(run_view(full), RestOption::Rest).heal_amount, 26);
+  ASSERT_TRUE(full.rest_heal());
+  EXPECT_EQ(full.hp, 89);
+}
+
+TEST(RunView, AGreyedCampfireButtonSaysWhy) {
+  struct Case {
+    const char* name;
+    std::vector<RelicId> relics;
+    std::vector<CardId> deck;  // empty: the starter deck
+    int girya_uses;
+    RestOption option;
+    RestUnusable reason;
+  };
+  const std::vector<Case> cases = {
+      {"Coffee Dripper",
+       {RelicId::CoffeeDripper},
+       {},
+       0,
+       RestOption::Rest,
+       RestUnusable::CoffeeDripper},
+      {"Fusion Hammer",
+       {RelicId::FusionHammer},
+       {},
+       0,
+       RestOption::Smith,
+       RestUnusable::FusionHammer},
+      // A curse cannot be upgraded, and can be removed.
+      {"nothing to upgrade",
+       {RelicId::PeacePipe},
+       {CardId::Injury},
+       0,
+       RestOption::Smith,
+       RestUnusable::NothingToUpgrade},
+      {"Girya used up",
+       {RelicId::Girya},
+       {},
+       kGiryaMaxUses,
+       RestOption::Lift,
+       RestUnusable::GiryaUsedUp},
+      {"nothing to remove",
+       {RelicId::PeacePipe},
+       {CardId::CurseOfTheBell},
+       0,
+       RestOption::Toke,
+       RestUnusable::NothingToRemove},
+      {"Dig never greys",
+       {RelicId::Shovel},
+       {},
+       0,
+       RestOption::Dig,
+       RestUnusable::None},
+  };
+  for (const Case& c : cases) {
+    RunState run = at_campfire(80, 40, c.relics);
+    if (!c.deck.empty()) {
+      run.master_deck.clear();
+      for (CardId id : c.deck) run.master_deck.push_back(Card{id});
+    }
+    for (HeldRelic& r : run.relics) {
+      if (r.id == RelicId::Girya) r.counter = c.girya_uses;
+    }
+    const RunView v = run_view(run);
+    EXPECT_EQ(rest_button(v, c.option).unusable, c.reason) << c.name;
+    // Every button, not just the one under test: the action is set exactly
+    // when no reason is.
+    for (const RestOptionView& o : v.rest->options) {
+      EXPECT_EQ(o.action >= 0, o.unusable == RestUnusable::None)
+          << c.name << ", button " << static_cast<int>(o.option);
+    }
+  }
+}
+
+TEST(RunView, EveryCampfireButtonAndReasonHasItsText) {
+  // "{}" goes where Python puts a number: Rest's heal_amount, and Girya's use
+  // cap on Lift and on its reason. A "{}" anywhere else would print as is.
+  for (int i = 0; i < kNumRestOptions; ++i) {
+    const auto option = static_cast<RestOption>(i);
+    const std::string text = rest_option_description(option);
+    EXPECT_FALSE(text.empty()) << i;
+    EXPECT_EQ(text.find("{}") != std::string::npos,
+              option == RestOption::Rest || option == RestOption::Lift)
+        << text;
+  }
+  EXPECT_EQ(std::string(rest_unusable_description(RestUnusable::None)), "");
+  for (const RestUnusable reason :
+       {RestUnusable::CoffeeDripper, RestUnusable::FusionHammer,
+        RestUnusable::NothingToUpgrade, RestUnusable::GiryaUsedUp,
+        RestUnusable::NothingToRemove}) {
+    const std::string text = rest_unusable_description(reason);
+    EXPECT_FALSE(text.empty()) << static_cast<int>(reason);
+    EXPECT_EQ(text.find("{}") != std::string::npos,
+              reason == RestUnusable::GiryaUsedUp)
+        << text;
+  }
+}
+
 TEST(RunView, AnEventListsEveryOptionAndGreysTheUnaffordable) {
   // The Cleric with 40 gold: Heal (35) can be bought, Purify (50) cannot.
   RunState run = on_the_map();

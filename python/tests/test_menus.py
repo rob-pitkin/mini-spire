@@ -88,15 +88,19 @@ def test_a_real_neow_screen_has_its_numbers_filled_in():
 
 
 def test_a_shop_greys_what_cannot_be_bought_and_names_its_way_out():
+    # In the drawing's order (run-tui.md §9.5): the cards, the card removal,
+    # the relics, the potions.
     view = _view(phase=_core.Phase.Shop, shop=NS(
-        cards=[NS(card=_core.CardId.Anger, price=45, sold=False, on_sale=True, action=3),
-               NS(card=_core.CardId.Clash, price=50, sold=True, on_sale=False, action=-1)],
+        cards=[NS(card=_core.CardId.Anger, price=45, sold=False, on_sale=True, action=3,
+                  buys_this=True),
+               NS(card=_core.CardId.Clash, price=50, sold=True, on_sale=False, action=-1,
+                  buys_this=False)],
         relics=[NS(id=_core.RelicId.Anchor, price=150, sold=False, action=-1)],
         potions=[], removal_price=75, removal_used=False, removal_action=11,
         leave_action=12))
     menu = menus.build_menu(view)
     assert [(b.enabled, b.action) for b in menu.buttons] == [
-        (True, 3), (False, -1), (False, -1), (True, 11)]
+        (True, 3), (False, -1), (True, 11), (False, -1)]
     assert "(on sale)" in menu.buttons[0].label
     assert "SOLD" in menu.buttons[1].label
     assert menus.decline(view) == (12, "leave")

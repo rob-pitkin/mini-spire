@@ -156,14 +156,18 @@ ShopView shop_view(const RunState& run, const Legal& legal) {
 
 RestView rest_view(const RunState& run, const Legal& legal) {
   RestView r;
-  std::vector<RestOption> shown = {RestOption::Rest, RestOption::Smith};
-  if (run.has_relic(RelicId::Girya)) shown.push_back(RestOption::Lift);
-  if (run.has_relic(RelicId::PeacePipe)) shown.push_back(RestOption::Toke);
-  if (run.has_relic(RelicId::Shovel)) shown.push_back(RestOption::Dig);
-  for (RestOption option : shown) {
-    r.options.push_back(
-        RestOptionView{option, legal(encode_action(ActionBlock::RestOption,
-                                                   static_cast<int>(option)))});
+  for (RestOption option : run.campfire_buttons()) {
+    RestOptionView v;
+    v.option = option;
+    v.unusable = run.rest_unusable(option);
+    if (option == RestOption::Rest) {
+      v.heal_amount = rest_heal_amount(run.max_hp);
+      v.regal_pillow_heal =
+          run.has_relic(RelicId::RegalPillow) ? kRegalPillowHeal : 0;
+    }
+    v.action =
+        legal(encode_action(ActionBlock::RestOption, static_cast<int>(option)));
+    r.options.push_back(v);
   }
   r.leave_action = legal(encode_action(ActionBlock::Decline));
   return r;
@@ -314,6 +318,43 @@ RunView run_view(const RunState& run) {
       break;
   }
   return v;
+}
+
+namespace {
+
+struct RestOptionText {
+  RestOption option;
+  const char* text;
+};
+
+struct RestUnusableText {
+  RestUnusable reason;
+  const char* text;
+};
+
+// Keyed rows, as Neow's: a row out of order names the wrong id visibly.
+constexpr RestOptionText kRestOptionTexts[] = {
+#include "rest_option_descriptions.inc"  // NOLINT
+};
+
+constexpr RestUnusableText kRestUnusableTexts[] = {
+#include "rest_unusable_descriptions.inc"  // NOLINT
+};
+
+}  // namespace
+
+const char* rest_option_description(RestOption option) {
+  for (const RestOptionText& row : kRestOptionTexts) {
+    if (row.option == option) return row.text;
+  }
+  return "";
+}
+
+const char* rest_unusable_description(RestUnusable reason) {
+  for (const RestUnusableText& row : kRestUnusableTexts) {
+    if (row.reason == reason) return row.text;
+  }
+  return "";
 }
 
 }  // namespace minispire

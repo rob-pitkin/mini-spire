@@ -10,7 +10,9 @@
 #include <pybind11/stl.h>
 
 #include <algorithm>
+#include <optional>
 #include <stdexcept>
+#include <vector>
 
 #include "card.h"
 #include "combat_env.h"
@@ -909,6 +911,8 @@ PYBIND11_MODULE(_core, m) {
   m.attr("MAP_WIDTH") = kMapWidth;
   // Singing Bowl's Max HP, for its button on the reward screen (§9.4).
   m.attr("SINGING_BOWL_MAX_HP") = kSingingBowlMaxHp;
+  // Girya's use cap, for the Lift button's text (§9.5, Q22).
+  m.attr("GIRYA_MAX_USES") = kGiryaMaxUses;
   m.def("combat_obs_scale", [] { return to_numpy(CombatEnv::obs_scale()); },
         "CombatEnv's fixed per-float scales (run-env.md §6, N1): divide the "
         "raw observation by these. A copy.");
@@ -1262,6 +1266,29 @@ PYBIND11_MODULE(_core, m) {
       .value("Toke", RestOption::Toke)
       .value("Dig", RestOption::Dig);
 
+  py::enum_<RestUnusable>(m, "RestUnusable")
+      .value("None", RestUnusable::None)
+      .value("CoffeeDripper", RestUnusable::CoffeeDripper)
+      .value("FusionHammer", RestUnusable::FusionHammer)
+      .value("NothingToUpgrade", RestUnusable::NothingToUpgrade)
+      .value("GiryaUsedUp", RestUnusable::GiryaUsedUp)
+      .value("NothingToRemove", RestUnusable::NothingToRemove);
+
+  // The campfire buttons' text (run-tui.md §9.5, Q22): "{}" is Rest's
+  // heal_amount, or GIRYA_MAX_USES on Lift and on Girya's reason.
+  m.def(
+      "rest_option_description",
+      [](RestOption option) {
+        return std::string(rest_option_description(option));
+      },
+      py::arg("option"), "What a campfire button does.");
+  m.def(
+      "rest_unusable_description",
+      [](RestUnusable reason) {
+        return std::string(rest_unusable_description(reason));
+      },
+      py::arg("reason"), "Why a campfire button is greyed out; \"\" for None.");
+
   py::enum_<ChestSize>(m, "ChestSize")
       .value("Small", ChestSize::Small)
       .value("Medium", ChestSize::Medium)
@@ -1388,6 +1415,9 @@ PYBIND11_MODULE(_core, m) {
 
   py::class_<RestOptionView>(m, "RestOptionView")
       .def_readonly("option", &RestOptionView::option)
+      .def_readonly("unusable", &RestOptionView::unusable)
+      .def_readonly("heal_amount", &RestOptionView::heal_amount)
+      .def_readonly("regal_pillow_heal", &RestOptionView::regal_pillow_heal)
       .def_readonly("action", &RestOptionView::action);
 
   py::class_<RestView>(m, "RestView")
@@ -1576,4 +1606,50 @@ PYBIND11_MODULE(_core, m) {
       py::arg("seed"), py::arg("bonus"),
       py::arg("drawback") = NeowDrawback::None,
       "A RunEnv at Neow offering (bonus, drawback) in its slot. For tests.");
+
+  // A run standing in a shop, a rest site or a treasure room (run-tui.md
+  // §9.5), for the TUI's tests: Neow is skipped, the relics are obtained and
+  // the gold and HP set, and then the run walks onto floor 1's first room, as
+  // choose_path does, but enters `room` whatever the map put there. The
+  // relics come first so they act on entry: Cursed Key keeps the chest
+  // closed, Meal Ticket heals in a shop.
+  m.def(
+      "room_fixture_run_env",
+      [](uint64_t seed, RoomType room, const std::vector<RelicId>& relics,
+         std::optional<int> gold, std::optional<int> hp) {
+        if (room != RoomType::Shop && room != RoomType::Rest &&
+            room != RoomType::Treasure) {
+          throw std::invalid_argument(
+              "a shop, a rest site or a treasure room only");
+        }
+        RunState run = RunState::start(seed);
+        run.neow_blessings.clear();
+        run.phase = Phase::Map;
+        for (RelicId id : relics) {
+          if (!run.obtain_relic(id)) {
+            throw std::invalid_argument("a relic listed twice");
+          }
+        }
+        if (gold) {
+          if (*gold < 0) throw std::invalid_argument("gold below 0");
+          run.gold = *gold;
+        }
+        if (hp) {
+          if (*hp < 1 || *hp > run.max_hp) {
+            throw std::invalid_argument("HP outside 1 to Max HP");
+          }
+          run.hp = *hp;
+        }
+        const int column = run.available_paths().front();
+        ++run.floor;
+        run.column = column;
+        run.path.push_back(column);
+        run.enter_room(room);
+        return RunEnv(std::move(run));
+      },
+      py::arg("seed"), py::arg("room"),
+      py::arg("relics") = std::vector<RelicId>{},
+      py::arg("gold") = std::nullopt, py::arg("hp") = std::nullopt,
+      "A RunEnv standing in a shop, rest site or treasure room, with the "
+      "relics obtained and the gold and HP set first. For tests.");
 }

@@ -143,6 +143,14 @@ struct ShopView {
 
 struct RestOptionView {
   RestOption option = RestOption::Rest;
+  // Why the button is greyed out (run-tui.md Q22), or None when it can be
+  // used: action is set exactly when this is None.
+  RestUnusable unusable = RestUnusable::None;
+  // Rest's numbers, as RestOption's button states them: the heal before the
+  // cap at Max HP, and Regal Pillow's flat part (0 without it). 0 on every
+  // other option.
+  int heal_amount = 0;
+  int regal_pillow_heal = 0;
   int action = -1;
 };
 
@@ -224,5 +232,13 @@ struct RunView {
 };
 
 RunView run_view(const RunState& run);
+
+// What each campfire button does, and why one is greyed out, in our words
+// after the game's functional button text (run-tui.md §9.5, Q6 (a)). From
+// rest_option_descriptions.inc and rest_unusable_descriptions.inc. "{}" marks
+// where a number goes: Rest's heal_amount, Girya's kGiryaMaxUses. "" for
+// RestUnusable::None and for an id with no row.
+const char* rest_option_description(RestOption option);
+const char* rest_unusable_description(RestUnusable reason);
 
 }  // namespace minispire

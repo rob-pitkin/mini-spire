@@ -21,6 +21,7 @@ from minispire.render.keys import (
     ScrollLine,
     ScrollPage,
     Select,
+    StartNumber,
     SwitchTab,
     key_to_intent,
 )
@@ -85,6 +86,47 @@ def test_digit_past_the_end_does_nothing():
     # A 3-option screen must not act on "7". The engine would reject it, but the
     # rejection belongs here, before an action index is ever built.
     assert key_to_intent("7", mode=Mode.PLAY, option_count=3) is None
+
+
+# --- numbers past 9 (run-tui.md Q23) --------------------------------------
+
+
+@pytest.mark.parametrize("mode", [Mode.PLAY, Mode.CHOOSE])
+def test_a_digit_that_starts_a_listed_number_waits(mode):
+    # A shop's 14: only 1 starts a listed two-digit number (10-13).
+    assert key_to_intent("1", mode=mode, option_count=14) == StartNumber(1)
+    for digit in "023456789":
+        assert key_to_intent(digit, mode=mode, option_count=14) == Select(int(digit))
+
+
+def test_a_number_waits_only_where_one_is_listed():
+    # Ten options are 0-9: nothing waits. Eleven list (10), so 1 waits. A grid
+    # of 21 lists (20), so 2 waits too, and 3 does not.
+    assert key_to_intent("1", mode=Mode.CHOOSE, option_count=10) == Select(1)
+    assert key_to_intent("1", mode=Mode.CHOOSE, option_count=11) == StartNumber(1)
+    assert key_to_intent("2", mode=Mode.CHOOSE, option_count=20) == Select(2)
+    assert key_to_intent("2", mode=Mode.CHOOSE, option_count=21) == StartNumber(2)
+    assert key_to_intent("3", mode=Mode.CHOOSE, option_count=21) == Select(3)
+
+
+def test_the_second_digit_completes_the_number():
+    assert key_to_intent("3", mode=Mode.CHOOSE, option_count=14, pending_digit=1) == Select(13)
+    assert key_to_intent("0", mode=Mode.CHOOSE, option_count=14, pending_digit=1) == Select(10)
+    # 14 is not listed: nothing happens, and the caller keeps waiting.
+    assert key_to_intent("4", mode=Mode.CHOOSE, option_count=14, pending_digit=1) is None
+
+
+def test_enter_takes_the_highlighted_option_while_a_number_waits():
+    # The app moved the highlight to (1) when 1 was pressed.
+    assert key_to_intent("enter", mode=Mode.CHOOSE, option_count=14, focus=1,
+                         pending_digit=1) == Confirm(1)
+    assert key_to_intent("escape", mode=Mode.CHOOSE, option_count=14,
+                         pending_digit=1) == Cancel()
+
+
+def test_a_read_only_tab_ignores_digits_even_mid_number():
+    assert key_to_intent("1", mode=Mode.INSPECT, option_count=14) is None
+    assert key_to_intent("3", mode=Mode.INSPECT, option_count=14, pending_digit=1) is None
 
 
 def test_no_options_means_no_selection():

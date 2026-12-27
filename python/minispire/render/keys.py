@@ -63,6 +63,17 @@ class MoveRow:
 
 
 @dataclass(frozen=True)
+class StartNumber:
+    """A digit that begins a listed two-digit number (run-tui.md Q23): on a
+    screen with more than 10 options, 1 of (13). The app moves the highlight
+    to option `digit` and waits; the next key is read with `pending_digit`
+    set to it, so a second digit completes the number and Enter takes the
+    option highlighted."""
+
+    digit: int
+
+
+@dataclass(frozen=True)
 class Confirm:
     """Take the focused option (Enter). Carries the index so the caller does
     not have to re-read focus and risk disagreeing about it."""
@@ -131,8 +142,8 @@ class Quit(_Singleton):
 
 
 Intent = (
-    Select | MoveFocus | MoveRow | Confirm | Cancel | SwitchTab | GoToTab
-    | Decline | OpenBelt | ScrollPage | ScrollLine | Quit
+    Select | StartNumber | MoveFocus | MoveRow | Confirm | Cancel | SwitchTab
+    | GoToTab | Decline | OpenBelt | ScrollPage | ScrollLine | Quit
 )
 
 # Textual's key names. Left/right step one option; up/down move a whole row,
@@ -154,12 +165,17 @@ def key_to_intent(
     mode: Mode,
     option_count: int,
     focus: int = 0,
+    pending_digit: int | None = None,
 ) -> Intent | None:
     """Translate a keypress into an intent, or None if the key does nothing.
 
     `option_count` is however many things are selectable on screen right now,
     including End Turn when the hand is showing — the caller decides what the
     options are and keeps them in the same order it rendered them.
+
+    `pending_digit` is the first digit of a two-digit number the player has
+    started (StartNumber), or None. The caller holds it, as it holds `focus`,
+    which keeps this a function of its arguments.
 
     None is returned rather than raising: an unbound key is the normal case,
     not an error, and every unhandled keypress in a TUI has to be survivable.
@@ -224,7 +240,18 @@ def key_to_intent(
         return Confirm(focus) if 0 <= focus < option_count else None
 
     if len(key) == 1 and key.isdigit():
-        index = int(key)
-        return Select(index) if index < option_count else None
+        digit = int(key)
+        if pending_digit is not None:
+            # A second digit that makes no listed number does nothing, and the
+            # wait goes on: guessing what it meant could buy the wrong thing.
+            index = pending_digit * 10 + digit
+            return Select(index) if index < option_count else None
+        if digit >= option_count:
+            return None
+        # Wait only when a listed number starts with this digit: on a screen
+        # of 14, 1 does (10-13) and 2 to 9 act at once, as 0 always does.
+        if digit > 0 and digit * 10 < option_count:
+            return StartNumber(digit)
+        return Select(digit)
 
     return None

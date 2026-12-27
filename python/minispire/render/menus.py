@@ -72,17 +72,73 @@ def map_choices(map_view) -> list:
 
 
 def potion_note(view) -> str | None:
-    """Why the reward screen's potions are greyed, if they are. The view greys
-    them under Sozu and with the belt full (run_view.h); which one is read
-    from the header. Sozu first: discarding would not help."""
-    if not any(p.action < 0 for p in view.reward.potions):
+    """Why the reward screen's or the shop's potions are greyed, when the belt
+    or Sozu is why. The view greys them under Sozu and with the belt full
+    (run_view.h); which one is read from the header. Sozu first: discarding
+    would not help. A shop potion greyed only by its price needs no note: its
+    price is drawn red (run-tui.md §9.5)."""
+    if view.shop is not None:
+        potions, verb = [p for p in view.shop.potions if not p.sold], "buy"
+    else:
+        potions, verb = view.reward.potions, "take"
+    if not any(p.action < 0 for p in potions):
         return None
     header = view.header
     if any(r.id == _core.RelicId.Sozu for r in header.relics):
         return "Sozu: potions cannot be obtained"
     if len(header.potions) >= header.potion_slots:
-        return "Potion belt full: discard one (b) to take a potion"
+        return f"Potion belt full: discard one (b) to {verb} a potion"
     return None
+
+
+def rest_text(option) -> str:
+    """What a campfire button does, or why it is greyed (run-tui.md Q22): the
+    engine's text with the view's numbers in it. Rest's "{}" is its heal;
+    Lift's and Girya's reason's is Girya's use cap."""
+    if not _is_none(option.unusable):
+        return _core.rest_unusable_description(option.unusable).format(_core.GIRYA_MAX_USES)
+    text = _core.rest_option_description(option.option)
+    if option.option == _core.RestOption.Rest:
+        text = text.format(option.heal_amount)
+        if option.regal_pillow_heal:
+            pillow = _core.relic_name(_core.RelicId.RegalPillow)
+            text += f" +{option.regal_pillow_heal} from {pillow}."
+        return text
+    return text.format(_core.GIRYA_MAX_USES)
+
+
+def shop_order(shop) -> dict[str, int]:
+    """The first button of each shelf in the shop's menu, in the drawing's
+    reading order (run-tui.md §9.5): the cards, the card removal, the relics,
+    the potions."""
+    removal = len(shop.cards)
+    return {"cards": 0, "removal": removal, "relics": removal + 1,
+            "potions": removal + 1 + len(shop.relics)}
+
+
+def _buys(item) -> int:
+    """A shop slot's action. One action names every copy of a card or potion
+    and buys the cheapest (run-env.md R4), so only the slot the view marks
+    `buys_this` carries it; a dearer copy is greyed, and a note says why."""
+    return item.action if item.buys_this else -1
+
+
+def _copy_notes(items, first: int, name) -> list[str]:
+    """For each greyed copy that the same action would buy elsewhere, which
+    slot is bought."""
+    notes = []
+    for item in items:
+        if item.action < 0 or item.buys_this:
+            continue
+        cheaper = next(i for i, other in enumerate(items)
+                       if other.buys_this and _id(other) == _id(item))
+        notes.append(f"{name(_id(item))}: the cheaper copy, ({first + cheaper}), is the one bought")
+    return notes
+
+
+def _id(item):
+    """A shelf slot's card or potion."""
+    return item.card if hasattr(item, "card") else item.id
 
 
 #: A grid's kind as the verb in its title (run-tui.md §9.4), keyed by
@@ -194,24 +250,32 @@ def build_menu(view) -> Menu | None:
         return Menu("Rewards", buttons, notes)
 
     if view.shop is not None:
+        # The order the shop is drawn in (screen.build_shop, shop_order).
         s = view.shop
+        order = shop_order(s)
         buttons = []
         for c in s.cards:
             tag = "  SOLD" if c.sold else ("  (on sale)" if c.on_sale else "")
-            buttons.append(MenuButton(f"{_core.card_name(c.card)}  {c.price}g{tag}", c.action))
+            buttons.append(MenuButton(f"{_core.card_name(c.card)}  {c.price}g{tag}", _buys(c)))
+        removal = ("Card removal  (used)" if s.removal_used
+                   else f"Remove a card  {s.removal_price}g")
+        buttons.append(MenuButton(removal, s.removal_action))
         for r in s.relics:
             tag = "  SOLD" if r.sold else ""
             buttons.append(MenuButton(f"{_core.relic_name(r.id)}  {r.price}g{tag}", r.action))
         for p in s.potions:
             tag = "  SOLD" if p.sold else ""
-            buttons.append(MenuButton(f"{_core.potion_name(p.id)}  {p.price}g{tag}", p.action))
-        removal = ("Card removal  (used)" if s.removal_used
-                   else f"Remove a card  {s.removal_price}g")
-        buttons.append(MenuButton(removal, s.removal_action))
-        return Menu("The merchant", buttons)
+            buttons.append(MenuButton(f"{_core.potion_name(p.id)}  {p.price}g{tag}", _buys(p)))
+        notes = (_copy_notes(s.cards, order["cards"], _core.card_name)
+                 + _copy_notes(s.potions, order["potions"], _core.potion_name))
+        note = potion_note(view)
+        if note:
+            notes.append(note)
+        return Menu("The merchant", buttons, notes)
 
     if view.rest is not None:
-        buttons = [MenuButton(pretty(o.option), o.action) for o in view.rest.options]
+        buttons = [MenuButton(f"{pretty(o.option):<9}{rest_text(o)}", o.action)
+                   for o in view.rest.options]
         notes = [] if any(b.enabled for b in buttons) else ["Nothing here can be used"]
         return Menu("Rest site", buttons, notes)
 
@@ -221,8 +285,13 @@ def build_menu(view) -> Menu | None:
         return Menu(_core.event_name(e.id), buttons)
 
     if view.chest is not None:
+        # Only with Cursed Key held (treasure-room.md C1 (a)), so the note is
+        # always true when this screen shows (run-tui.md §9.5).
         size = pretty(view.chest.size).lower()
-        return Menu("Treasure", [MenuButton(f"Open the {size} chest", view.chest.open_action)])
+        key = _core.relic_name(_core.RelicId.CursedKey)
+        notes = [f"A {size} chest.",
+                 f"{key}: opening it adds a random Curse to your deck."]
+        return Menu("Treasure", [MenuButton("Open the chest", view.chest.open_action)], notes)
 
     if view.grid is not None:
         g = view.grid

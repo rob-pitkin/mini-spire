@@ -34,7 +34,7 @@ def _lines(renderable, width: int = 100) -> list[str]:
 
 
 def _reward_view(cards, *, bowl=-1, potions=()):
-    return NS(neow=None, reward=NS(
+    return NS(neow=None, shop=None, reward=NS(
         cards=[NS(card=c, action=10 + i) for i, c in enumerate(cards)],
         take_max_hp_action=bowl,
         potions=[NS(id=p, action=30 + i) for i, p in enumerate(potions)],

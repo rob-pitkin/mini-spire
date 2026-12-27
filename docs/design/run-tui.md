@@ -889,3 +889,274 @@ box's title with its bottom border by column (test_tui_display.py
 `_numbered_costs`), and the scroll and reward tests look for a box's
 number on its last line. pytest 338. Three mutations (the width back to
 24, the number back in the title, the number not drawn), all caught.
+
+### 9.5 Step 5: the shop, the rest site and the chest (2026-12-22; Q21–Q24 ruled (a) by Rob, 2026-12-27)
+
+Each screen keeps `menus.build_menu`'s buttons as its option list, as steps
+3 and 4 did, so the coverage test (§4.2) is unchanged and the drawing only
+reads it. What a step gave or cost (a purchase, a heal, a chest's relic)
+shows on the tab bar as the change line (Q17 (b), Q18 (a)): "Gold -72 ·
+Added Pummel". That also covers what happens on entering a room: Meal
+Ticket's heal at a shop, Eternal Feather's at a rest site, and a treasure
+room without Cursed Key, which opens its chest and goes straight to the
+map.
+
+#### The shop
+
+`ShopView`: 7 cards (5 of the class, then 2 colorless) with rarity, price,
+sale and sold; 3 relics; 3 potions; the card removal with its price, or used;
+and leaving. 14 options in every shop, The Courier's included (it restocks a
+bought slot in place). Drawn after StS's layout (ShopScreen: the class cards
+on the top row, the colorless cards at the left of the bottom row, the card
+removal on the bottom row too), from 19 real shops (a prototype, seeds
+1–79 played at random to a shop):
+
+```
+╭────────────────────────────────────────── THE MERCHANT ──────────────────────────────────────────╮
+│ ╭─────── Pummel {1} ───────╮ ╭───── Whirlwind {X} ──────╮ ╭──────── Flex {0} ────────╮           │
+│ │ Deal 2 damage 4 times.   │ │ Deal 5 damage to ALL     │ │ Gain 2 Strength. At the  │           │
+│ │ Exhaust.                 │ │ enemies X times.         │ │ end of this turn, lose 2 │           │
+│ │                          │ │                          │ │ Strength.                │           │
+│ │                          │ │                          │ │                          │           │
+│ │                          │ │                          │ │                          │           │
+│ ╰─ (0) 72g · uncommon ─────╯ ╰─ (1) 34g sale · uncommon─╯ ╰─ (2) 46g · common ───────╯           │
+│ ╭─────── Warcry {0} ───────╮ ╭────── Rupture {1} ───────╮                                        │
+│ │ Draw 1 card. Put a card  │ │ Whenever you lose HP     │                                        │
+│ │ from your hand onto the  │ │ from a card, gain 1      │                                        │
+│ │ top of your draw pile.   │ │ Strength.                │                                        │
+│ │ Exhaust.                 │ │                          │                                        │
+│ │                          │ │                          │                                        │
+│ ╰─ (3) 53g · common ───────╯ ╰─ (4) 81g · uncommon ─────╯                                        │
+│ ╭──── Deep Breath {0} ─────╮ ╭─── Secret Weapon {0} ────╮ ╭────── Card removal ──────╮           │
+│ │ Shuffle your discard     │ │ Put an Attack from your  │ │ Remove a card from your  │           │
+│ │ pile into your draw      │ │ draw pile into your      │ │ deck.                    │           │
+│ │ pile. Draw 1 card.       │ │ hand. Exhaust.           │ │                          │           │
+│ │                          │ │                          │ │                          │           │
+│ │                          │ │                          │ │                          │           │
+│ ╰─ (5) 82g · uncommon ─────╯ ╰─ (6) 185g · rare ────────╯ ╰─ (7) 75g ────────────────╯           │
+│                                                                                                  │
+│ Relics                                Potions                                                    │
+│     (8) Ink Bottle            262g       (11) Cultist Potion        101g                         │
+│     (9) Darkstone Periapt     238g       (12) Explosive Potion      51g                          │
+│    (10) Cauldron              154g       (13) Skill Potion          48g                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+- **The cards** are card boxes, as on the reward screen: a shop's cards are
+  offers the player has not seen, and StS shows every one in full. Each
+  box's bottom border has its number, its price and its rarity, and "sale"
+  on the sale card. The view carries the rarity; StS shows it in the card's
+  frame.
+- **Prices** are red when above the gold held, as StS draws them
+  (ShopScreen: `Color.SALMON` when `price > gold`), and the sale card's
+  is cyan (`Color.SKY`). An item the player cannot buy is also greyed, so
+  red is never the only sign.
+- **The order** of the numbers is the drawing's reading order: the cards,
+  the card removal, the relics, the potions. Today's `build_menu` puts the
+  removal last; it moves to after the cards. The arrows move one option at a
+  time and wrap, as on every screen outside a fight.
+- **A sold item keeps its place and its number**, drawn dim as "sold" (a
+  card box titled "Sold", a shelf line reading "sold"). StS leaves a gap
+  where a bought item was; keeping the slot keeps every other number where
+  it was after a purchase. The used card removal reads "Sold out", StS's
+  image for it.
+- **The same card or potion twice** (The Courier's restock can do it,
+  run-env.md R4): one action names both, and buys the cheapest affordable
+  copy. Only the slot the view marks `buys_this` carries the action in the
+  menu; the other is drawn greyed, and a note says which copy is bought:
+  "Pummel: the cheaper copy, (0), is the one bought".
+- **A greyed potion** says why, as on the reward screen (`potion_note`, with
+  "buy" for "take"): Sozu, or the belt full with "discard one (b)". The belt
+  works in the shop (Q8). A potion greyed only by its price needs no note:
+  its price is red.
+- **Relics and potions are names** until #78 writes their descriptions
+  (§6). Once it does, the highlighted relic's or potion's text goes on a
+  line under the shelves.
+- **Height:** 30 lines with both notes shown, in every one of the 19
+  shops; the middle is 33 rows at 100x38 (corrected 2026-12-27 from 32,
+  which is the figure at 100x37; measured in the app). 100 columns wide (the longest
+  potion name, "Blessing of the Forge", is 21 characters, and wrapped in a
+  three-column shelf, which is why the removal moved up beside the
+  colorless cards). The longest bottom border is "(1) 41g sale ·
+  uncommon", 23 characters, exactly what a 28-wide box holds: only a class
+  card goes on sale (ShopScreen.initCards), and an uncommon's price is at
+  most 82 (75 × 1.1), so 41 on sale. A test checks every price a shelf can
+  show.
+- `s` leaves (Q9, unchanged). Buying the card removal opens step 4's grid
+  ("Remove a card · The merchant"), which `s` cancels back to the shop.
+
+#### The rest site
+
+`RestView`: Rest and Smith always, then Lift (Girya), Toke (Peace Pipe) and
+Dig (Shovel) when held, each greyed when it cannot be used
+(CampfireUI.initializeButtons). One numbered line per option, with what it
+does and, when greyed, why:
+
+```
+╭──────────────────────────────── REST SITE ────────────────────────────────╮
+│  ▸ (0) Rest     Heal 24 HP (30% of your Max HP).                          │
+│    (1) Smith    Upgrade a card in your deck.                              │
+│    (2) Lift     Permanently gain 1 Strength (Girya, up to 3 times).       │
+│    (3) Toke     Remove a card from your deck (Peace Pipe).                │
+│    (4) Dig      Obtain a random relic (Shovel).                           │
+╰───────────────────────────────────────────────────────────────────────────╯
+```
+
+- **Rest's number** is the heal StS's button states: `(int)(maxHealth *
+  0.3)` (RestOption), and "+15 from Regal Pillow" after it when held. It is
+  what the engine's `rest_heal` adds before capping at Max HP; StS's button
+  states it uncapped too, so at full HP it still reads 24.
+- **Why an option is greyed**, one reason each, from the engine's
+  `rest_options`: Rest under Coffee Dripper; Smith under Fusion Hammer, or
+  with no card that can be upgraded; Lift after Girya's third use; Toke
+  with no card it can remove (bottled cards and Curse of the Bell are
+  excluded). Dig is never greyed. Drawn as "(0) Rest   Coffee Dripper: you
+  cannot rest." in dim strikethrough.
+- With every option greyed, the existing note "Nothing here can be used"
+  stays, and `s` leaves (Q9). Smith and Toke open step 4's grids, which `s`
+  cancels back here; Rest under Dream Catcher opens the reward screen.
+- The text is ours, after the game's functional button text (Q6 (a)), and
+  goes in a `.inc` file bound to Python, as §6 has every description.
+
+#### The chest
+
+`ChestView` exists only with Cursed Key held (treasure-room.md C1 (a)):
+without it the room opens the chest on arrival and goes to the map, and the
+change line says what it gave.
+
+```
+╭──────────────── TREASURE ─────────────────╮
+│ A small chest.                            │
+│ Cursed Key: opening it adds a random      │
+│ Curse to your deck.                       │
+│                                           │
+│  ▸ (0) Open the chest                     │
+╰───────────────────────────────────────────╯
+```
+
+- The size is what StS shows (its sprite); the contents are not shown
+  before opening, and the view does not carry them.
+- The Cursed Key line is always true when the screen shows, so it needs no
+  check. `s` leaves the chest closed (Q9, unchanged).
+
+#### Testing
+
+A fixture, as Neow's: `_core.room_fixture_run_env(seed, room, relics=(),
+gold=None, hp=None)`, a run past Neow standing in a shop, a rest site or a
+treasure room, with the relics obtained and the gold and HP set before
+entering (so Cursed Key leaves the chest closed, Coffee Dripper greys Rest,
+and Meal Ticket heals on entry). It refuses any other room. The app tests
+reach each screen through it, and assert what holds for every shelf the
+seed rolls: the number pressed buys the card or potion its slot shows and
+spends its price, the removal opens its grid, Rest heals what its button
+says up to Max HP. The drawing tests build views in the test.
+
+#### Q21: how the shop is drawn (ruled (a) by Rob, 2026-12-27)
+
+- (a) As above: the 7 cards as card boxes in StS's rows, the card removal
+  beside the colorless pair, relics and potions as lines below. Every
+  card's text is on screen, as in StS, and the reward screen draws offered
+  cards the same way. 30 lines at most, so it fits unscrolled.
+  Recommended.
+- (b) As a deck grid (Q16 (b)): one line per item, the highlighted card
+  drawn in full in the pinned region. Measured on the same shops: 31 lines
+  without notes, 33 with both, which fills the 33-row middle exactly.
+  (Corrected 2026-12-27, after the ruling: the draft said it scrolled by a
+  line, from a middle of 32, the figure at 100x37.) Only one card's text
+  shows at a time, for cards the player has not seen.
+
+#### Q22: the rest site's numbers and reasons (ruled (a) by Rob, 2026-12-27)
+
+`RestOptionView` carries the option and its action, and nothing about the
+heal or why an option is greyed.
+
+- (a) Add both to the view: the heal (and Regal Pillow's part), from the
+  function `rest_heal` applies, and the reason an option is greyed (an
+  enum: Coffee Dripper, Fusion Hammer, nothing to upgrade, Girya used up,
+  nothing to remove), set where `rest_options` decides it. Python only
+  looks up text. Recommended: it is Q14's rule (the numbers the engine
+  applies come from the engine), and a reason worked out in Python would
+  copy `rest_options`'s rules and go wrong silently when they change.
+- (b) Python works both out from the header and the deck: 30% of Max HP,
+  plus 15 if Regal Pillow is held; Coffee Dripper held greys Rest, and so
+  on. No C++ change, but game rules in the TUI, which §4.1 rules out.
+
+#### Q23: option numbers past 9 (found designing the shop; also step 4's grids; ruled (a) by Rob, 2026-12-27)
+
+A digit takes its option at once (keys.py), and a key is one character, so
+options 10 and up are drawn with numbers that cannot be typed: pressing
+1 then 3 takes option 1. Step 4's deck grids have had this since a deck
+passed 10 distinct cards; every shop has it, with 14 options.
+
+- (a) Two-digit entry where a screen has more than 10 options. A digit
+  that starts a listed two-digit number (only 1 on a shop, 1 and 2 on a
+  grid of 21 to 30 cards) moves the highlight to its own option and waits;
+  a second digit completes the number and takes it, Enter takes the one
+  highlighted, Escape cancels, and the footer shows the digit waiting.
+  Every other digit acts at once, as now. Every number drawn can be typed;
+  the cost is that option 1 on such a screen takes 1 then Enter.
+  Recommended: the shop is a screen every run visits, not a rare long list.
+- (b) Number only options 0–9 and leave the rest unnumbered, reached with
+  the arrows (they wrap, so the shop's last four are one to four presses of
+  Up from the first). Digits always act at once.
+
+#### Q24: rarity on card boxes outside the shop (ruled (a) by Rob, 2026-12-27)
+
+StS shows every card's rarity in its frame. The shop's view carries rarity,
+so its boxes show it (above). `CardData` has no rarity: the engine keeps
+rarity as the card pools (card.h), so showing it on the reward screen, the
+grid's pinned card and the piles needs a `card_rarity` function over the
+pools, bound to Python.
+
+- (a) The shop only, in step 5. The rest is a task for later, with #78's
+  pass over the card text. Recommended: it keeps step 5 to its screens.
+- (b) Every card box in step 5, with `card_rarity` added.
+
+### Step 5 (2026-12-27): the shop, the rest site and the chest (§9.5, Q21–Q24)
+
+- **The shop (Q21 (a))**, `screen.build_shop`: the five class cards as card
+  boxes in rows of three and two, then the colorless pair with the card
+  removal as a box beside them, then the relics and potions as two lists.
+  A box's bottom border is its number, price and rarity, and "sale"
+  (`build_card_box` gained a `note` after the number). Prices are red above
+  the gold held and cyan on the sale card (`screen._price`). A sold slot is
+  a dim box titled "Sold", a shelf line reading "sold", and "Sold out." for
+  the used removal, each keeping its number.
+- **The shop's menu** (`menus.build_menu`): the cards, the removal, the
+  relics, the potions (`menus.shop_order`). A dearer copy of a card or
+  potion is greyed (`menus._buys`: only the `buys_this` slot carries the
+  action), with a note naming the copy bought. `potion_note` covers the
+  shop's unsold potions too, with "buy".
+- **The rest site (Q22 (a))**: `RunState::rest_unusable(option)` is the one
+  place the campfire's rules live; `rest_options` keeps the buttons
+  (`campfire_buttons`) it finds usable, as before. `RestOptionView` gained
+  `unusable`, `heal_amount` (`rest_heal_amount`, which `rest_heal` now
+  uses) and `regal_pillow_heal`. The text is in
+  `rest_option_descriptions.inc` and `rest_unusable_descriptions.inc`,
+  checked against wiki.gg's Rest Sites page; `menus.rest_text` fills in the
+  heal and `GIRYA_MAX_USES`. The screen is the plain menu panel, whose
+  labels now carry the text.
+- **The chest**: the plain menu panel with the size and Cursed Key's note.
+- **Numbers past 9 (Q23 (a))**: `keys.key_to_intent` takes `pending_digit`
+  and returns `StartNumber(d)` for a digit that starts a listed two-digit
+  number; the app moves the highlight to (d), holds the digit, and clears
+  it after any other key, Escape doing only that. The footer shows the
+  digit waiting. The rule is the screen's option count, so a fight with a
+  10-card hand (End Turn is (10)) waits on 1 as a shop does.
+- **Rarity (Q24 (a))**: on the shop's boxes only; the rest is task #79.
+- **The fixture**, `_core.room_fixture_run_env(seed, room, relics, gold,
+  hp)`, as §9.5 describes; it refuses other rooms, a relic listed twice,
+  gold below 0 and HP outside 1 to Max HP.
+- **Corrected**: §9.5 gave the middle as 32 rows at 100x38; it is 33
+  (measured in the app; 32 is the figure at 100x37). Q21 (b) would then
+  have fitted with both notes, exactly, rather than scrolling by a line.
+
+Tests: C++ 1916 (3 new in test_run_view.cc: Rest's numbers against what
+resting heals, with 89 Max HP so truncating and rounding differ; each
+greyed button's reason and the action set exactly when there is none; every
+button and reason has its text, with "{}" only where a number goes).
+pytest 366 (338 + 28): test_shop_rest_chest.py (22) and 6 in test_keys.py.
+Mutations: 27 Python, all caught, one after a fix (the shop drawn as the
+plain menu: the purchase test now checks the box's bottom border); 10 engine
+and 3 fixture mutations, all caught (one fixture mutation was first written
+so that it changed nothing, and was rerun correctly).

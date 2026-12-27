@@ -55,6 +55,7 @@ from minispire.render.keys import (
     ScrollLine,
     ScrollPage,
     Select,
+    StartNumber,
     SwitchTab,
     key_to_intent,
 )
@@ -210,6 +211,9 @@ class MinispireApp(App):
         # discard `belt_slot`).
         self.belt_stage: str | None = None
         self.belt_slot = 0
+        # The first digit of a two-digit number being typed (run-tui.md Q23),
+        # or None. Held here and handed to key_to_intent, as focus is.
+        self.pending_digit: int | None = None
         self._action_map: list = []
         self._pile_count = 0
         self._panel_content = Text("")  # what the body shows, for _follow_focus
@@ -372,12 +376,23 @@ class MinispireApp(App):
             mode=self.mode,
             option_count=self.option_count(),
             focus=self.focus,
+            pending_digit=self.pending_digit,
         )
         if intent is None:
             return
         event.stop()
 
-        if isinstance(intent, Quit):
+        # Any key that does something ends a number being typed (Q23); the
+        # second digit has already been read into a Select. Escape then does
+        # only that, rather than also backing out of the screen.
+        waiting, self.pending_digit = self.pending_digit, None
+        if isinstance(intent, StartNumber):
+            self.pending_digit = intent.digit
+            self.focus = intent.digit
+            self._redraw()
+        elif isinstance(intent, Cancel) and waiting is not None:
+            self._redraw()
+        elif isinstance(intent, Quit):
             self.exit(self.exit_code)
         elif isinstance(intent, (SwitchTab, GoToTab)):
             self._switch_tab(intent)
@@ -686,6 +701,8 @@ class MinispireApp(App):
                 # The highlighted card in full, pinned where the fight board
                 # goes, so it stays in view however far the list scrolls.
                 pinned, drawn = screen.build_grid(self.view, menu, focus=menu_focus)
+            elif self.view.shop is not None:
+                drawn = screen.build_shop(self.view, menu, focus=menu_focus)
             else:
                 drawn = screen.build_menu_panel(menu, focus=menu_focus)
             return pinned, drawn if belt is None else Group(drawn, belt)
@@ -728,7 +745,10 @@ class MinispireApp(App):
                         style="dim")
         count = self.option_count()
         focus = self.focus if count else 0
-        parts = [f"<- -> move ({focus + 1}/{count})", "enter select", "0-9 direct"]
+        digits = "0-9 direct"
+        if self.pending_digit is not None:
+            digits = f"{self.pending_digit}… a second digit, or enter for ({self.pending_digit})"
+        parts = [f"<- -> move ({focus + 1}/{count})", "enter select", digits]
         action, label = self.decline()
         if action >= 0 and self.belt_stage is None and self.pending is None:
             parts.append(f"s {label}")

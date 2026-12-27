@@ -1433,34 +1433,51 @@ bool RunState::leave_campfire() {
 std::vector<RestOption> RunState::rest_options() const {
   std::vector<RestOption> options;
   if (phase != Phase::Rest) return options;
-
-  // Coffee Dripper removes Rest outright — the only thing that can, and the
-  // reason this is not unconditional.
-  if (!has_relic(RelicId::CoffeeDripper)) options.push_back(RestOption::Rest);
-
-  // Smith drops out when there is nothing left to upgrade, or when Fusion
-  // Hammer forbids it.
-  if (!has_relic(RelicId::FusionHammer) && !smithable_cards().empty()) {
-    options.push_back(RestOption::Smith);
+  for (RestOption option : campfire_buttons()) {
+    if (rest_unusable(option) == RestUnusable::None) options.push_back(option);
   }
-
-  // Lift / Toke / Dig are unlocked by Girya / Peace Pipe / Shovel. Girya is
-  // additionally capped: three uses, tracked on the relic's own counter.
-  if (has_relic(RelicId::Girya) && girya_uses() < kGiryaMaxUses) {
-    options.push_back(RestOption::Lift);
-  }
-  // PeacePipe.addCampfireOption: usable while getGroupWithoutBottledCards(
-  // getPurgeableCards()) is not empty. A deck of only bottled cards and Curse
-  // of the Bell has nothing Toke could take.
-  if (has_relic(RelicId::PeacePipe) &&
-      std::any_of(master_deck.begin(), master_deck.end(), [](const Card& c) {
-        return is_purgeable(c) && c.bottle == Bottle::None;
-      })) {
-    options.push_back(RestOption::Toke);
-  }
-  if (has_relic(RelicId::Shovel)) options.push_back(RestOption::Dig);
-
   return options;
+}
+
+std::vector<RestOption> RunState::campfire_buttons() const {
+  // Lift / Toke / Dig are unlocked by Girya / Peace Pipe / Shovel.
+  std::vector<RestOption> buttons = {RestOption::Rest, RestOption::Smith};
+  if (has_relic(RelicId::Girya)) buttons.push_back(RestOption::Lift);
+  if (has_relic(RelicId::PeacePipe)) buttons.push_back(RestOption::Toke);
+  if (has_relic(RelicId::Shovel)) buttons.push_back(RestOption::Dig);
+  return buttons;
+}
+
+RestUnusable RunState::rest_unusable(RestOption option) const {
+  switch (option) {
+    case RestOption::Rest:
+      // Coffee Dripper removes Rest outright — the only thing that can.
+      return has_relic(RelicId::CoffeeDripper) ? RestUnusable::CoffeeDripper
+                                               : RestUnusable::None;
+    case RestOption::Smith:
+      // Fusion Hammer forbids it; else it drops out when there is nothing left
+      // to upgrade.
+      if (has_relic(RelicId::FusionHammer)) return RestUnusable::FusionHammer;
+      return smithable_cards().empty() ? RestUnusable::NothingToUpgrade
+                                       : RestUnusable::None;
+    case RestOption::Lift:
+      // Girya is capped: three uses, tracked on the relic's own counter.
+      return girya_uses() < kGiryaMaxUses ? RestUnusable::None
+                                          : RestUnusable::GiryaUsedUp;
+    case RestOption::Toke:
+      // PeacePipe.addCampfireOption: usable while getGroupWithoutBottledCards(
+      // getPurgeableCards()) is not empty. A deck of only bottled cards and
+      // Curse of the Bell has nothing Toke could take.
+      return std::any_of(master_deck.begin(), master_deck.end(),
+                         [](const Card& c) {
+                           return is_purgeable(c) && c.bottle == Bottle::None;
+                         })
+                 ? RestUnusable::None
+                 : RestUnusable::NothingToRemove;
+    case RestOption::Dig:
+      return RestUnusable::None;
+  }
+  return RestUnusable::None;
 }
 
 int RunState::girya_uses() const {
@@ -1475,7 +1492,7 @@ bool RunState::rest_heal() {
   if (phase != Phase::Rest) return false;
   if (has_relic(RelicId::CoffeeDripper)) return false;  // not an option at all
 
-  int healed = static_cast<int>(static_cast<float>(max_hp) * kRestHealFraction);
+  int healed = rest_heal_amount(max_hp);
   // Regal Pillow: a FLAT extra 15, added after the percentage rather than
   // folded into it. Scaling the fraction instead would make the bonus depend on
   // Max HP, which it does not.

@@ -325,9 +325,11 @@ CARD_BOX_HEIGHT = 7
 
 
 def build_card_box(card_id, cost: int, index: int | None = None,
-                   focused: bool = False, dim: bool = False) -> Panel:
+                   focused: bool = False, dim: bool = False,
+                   note: Text | None = None) -> Panel:
     """One card drawn as a card: name and cost on top, rules text below,
-    and `index`, the number its list gives it, on the bottom border.
+    and `index`, the number its list gives it, on the bottom border, with
+    `note` after it (the shop's price and rarity).
 
     For the screens where the player has STOPPED to read — a pending choice, a
     pile they opened. The in-combat hand deliberately stays a compact list with
@@ -341,6 +343,9 @@ def build_card_box(card_id, cost: int, index: int | None = None,
     number = None
     if index is not None:
         number = Text(f"({index})", style="dim" if dim else "bold white")
+    if note is not None:
+        number = Text(" ") if number is None else number + Text(" ")
+        number.append_text(note)
 
     body = Text(
         _core.card_description(card_id), style="dim" if dim else "italic"
@@ -1001,3 +1006,104 @@ def build_grid(view, menu, *, focus: int | None = None) -> tuple[Table | None, P
     pinned = Table.grid(padding=(0, 2))
     pinned.add_row(*boxes)
     return pinned, panel
+
+
+# --- The shop (run-tui.md §9.5, Q21 (a)) ------------------------------------
+
+
+def _price(price: int, gold: int, *, sale: bool = False) -> Text:
+    """A price as StS colours it (ShopScreen): red above the gold held, cyan
+    on the sale card, else gold. An item that cannot be bought is greyed too,
+    so the colour is never the only sign."""
+    if price > gold:
+        style = "red"
+    else:
+        style = "bright_cyan" if sale else "yellow"
+    out = Text(f"{price}g", style=style)
+    if sale:
+        out.append(" sale", style="bright_cyan")
+    return out
+
+
+def _shop_card(card, index: int, gold: int, *, enabled: bool, focus) -> Panel:
+    if card.sold:
+        return Panel(Text(""), title=Text("Sold", style="dim"),
+                     subtitle=Text(f"({index})", style="dim"), subtitle_align="left",
+                     width=CARD_BOX_WIDTH, height=CARD_BOX_HEIGHT,
+                     border_style=FOCUS_STYLE if index == focus else "grey35")
+    note = _price(card.price, gold, sale=card.on_sale)
+    note.append(f" · {pretty(card.rarity).lower()}", style="dim")
+    return build_card_box(card.card, _printed_cost(card.card), index=index,
+                          focused=(index == focus), dim=not enabled, note=note)
+
+
+def _removal_box(shop, index: int, gold: int, *, enabled: bool, focus) -> Panel:
+    if shop.removal_used:
+        body = Text("Sold out.", style="dim")
+        number = Text(f"({index})", style="dim")
+    else:
+        dim = not enabled
+        body = Text("Remove a card from your deck.", style="dim" if dim else "italic")
+        number = Text(f"({index}) ", style="dim" if dim else "bold white")
+        number.append_text(_price(shop.removal_price, gold))
+    return Panel(body, title=Text("Card removal", style="bold"), subtitle=number,
+                 subtitle_align="left", width=CARD_BOX_WIDTH, height=CARD_BOX_HEIGHT,
+                 border_style=FOCUS_STYLE if index == focus else "grey50", padding=(0, 1))
+
+
+#: The widest shelf name, Blessing of the Forge, is 21 characters.
+SHELF_NAME_WIDTH = 22
+
+
+def _shelf_line(index: int, name: str, item, gold: int, *, enabled: bool, focus) -> Text:
+    mark = FOCUS_MARK if index == focus else " "
+    number = f"({index})"
+    if item.sold:
+        return Text(f" {mark} {number:>4} sold", style="dim")
+    line = Text(f" {mark} {number:>4} {name:<{SHELF_NAME_WIDTH}}")
+    if not enabled:
+        line.stylize("dim strike")
+    elif index == focus:
+        line.stylize(FOCUS_STYLE)
+    line.append_text(_price(item.price, gold))
+    return line
+
+
+def build_shop(view, menu, *, focus: int | None = None) -> Panel:
+    """The shop after StS's layout: the class cards as card boxes, the
+    colorless pair beside the card removal, then the relics and potions as
+    two lists. Numbered as `menu`'s buttons are (menus.shop_order)."""
+    shop, gold = view.shop, view.header.gold
+    order = menus.shop_order(shop)
+    enabled = [b.enabled for b in menu.buttons]
+    body: list = [Text(note, style="cyan") for note in menu.notes]
+
+    boxes = [_shop_card(c, i, gold, enabled=enabled[i], focus=focus)
+             for i, c in enumerate(shop.cards)]
+    removal = order["removal"]
+    removal_box = _removal_box(shop, removal, gold, enabled=enabled[removal], focus=focus)
+    # StS's rows: the five class cards on top, the colorless cards below with
+    # the card removal on the same row.
+    class_cards, colorless = boxes[:5], boxes[5:]
+    grid = Table.grid(padding=(0, 1))
+    for _ in range(CARD_COLUMNS):
+        grid.add_column()
+    rows = [class_cards[i:i + CARD_COLUMNS] for i in range(0, len(class_cards), CARD_COLUMNS)]
+    rows.append(colorless + [removal_box])
+    for row in rows:
+        grid.add_row(*row, *[Text("")] * (CARD_COLUMNS - len(row)))
+    body.append(grid)
+
+    shelves = []
+    for heading, items, first, name in (
+            ("Relics", shop.relics, order["relics"], _core.relic_name),
+            ("Potions", shop.potions, order["potions"], _core.potion_name)):
+        lines = [Text(heading, style="bold")]
+        lines += [_shelf_line(first + i, name(item.id), item, gold,
+                              enabled=enabled[first + i], focus=focus)
+                  for i, item in enumerate(items)]
+        shelves.append(Group(*lines))
+    table = Table.grid(padding=(0, 4))
+    table.add_row(*shelves)
+    body += [Text(""), table]
+    return Panel(Group(*body), title=menu.title.upper(), border_style="yellow")

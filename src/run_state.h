@@ -109,6 +109,24 @@ inline constexpr int kGiryaMaxUses = 3;
 // change to the fraction.
 inline constexpr int kRegalPillowHeal = 15;
 
+// What Rest heals before the cap at Max HP, Regal Pillow aside: 30% of Max HP,
+// truncated. RestOption's button states this number, uncapped, so the view and
+// rest_heal share it (run-tui.md Q22).
+inline int rest_heal_amount(int max_hp) {
+  return static_cast<int>(static_cast<float>(max_hp) * kRestHealFraction);
+}
+
+// Why a campfire button is greyed out (run-tui.md Q22), or None when it can be
+// used. One reason per button, decided by RunState::rest_unusable.
+enum class RestUnusable {
+  None = 0,
+  CoffeeDripper,     // Rest
+  FusionHammer,      // Smith
+  NothingToUpgrade,  // Smith
+  GiryaUsedUp,       // Lift
+  NothingToRemove,   // Toke
+};
+
 // Which tier a relic reward comes from for MOST sources, elites included:
 // 50% common, 33% uncommon, 17% rare (wiki-confirmed).
 //
@@ -1051,11 +1069,23 @@ struct RunState {
 
   // --- campfire (§8) ---
 
-  // Which campfire options are currently legal. Smith drops out when nothing
-  // in the deck can be upgraded.
+  // Which campfire options are currently legal: the buttons shown, less those
+  // rest_unusable greys out. Smith drops out when nothing in the deck can be
+  // upgraded.
   std::vector<RestOption> rest_options() const;
 
-  // Heals 30% of max HP, truncated, and leaves the campfire.
+  // The campfire's buttons, in CampfireUI.initializeButtons' order: Rest and
+  // Smith always, then Lift, Toke and Dig while Girya, Peace Pipe and Shovel
+  // are held. Shown, whether or not they can be used.
+  std::vector<RestOption> campfire_buttons() const;
+
+  // Why `option` cannot be used now, or RestUnusable::None when it can. The
+  // one place the campfire's rules live; rest_options and the TUI's view both
+  // read it.
+  RestUnusable rest_unusable(RestOption option) const;
+
+  // Heals rest_heal_amount (plus Regal Pillow's 15) up to Max HP, and leaves
+  // the campfire.
   bool rest_heal();
 
   // Upgrades `master_deck[index]` and leaves the campfire. A campfire smith is
