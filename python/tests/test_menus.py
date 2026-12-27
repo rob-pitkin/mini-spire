@@ -30,7 +30,7 @@ def _view(**screens):
     """A RunView with only the given screens set, as run_view() leaves the
     others None."""
     fields = dict(neow=None, reward=None, shop=None, rest=None, event=None,
-                  chest=None, grid=None, screen=_core.RunScreen.Room,
+                  chest=None, grid=None, room_event=None, screen=_core.RunScreen.Room,
                   phase=_core.Phase.Neow, map=NS(nodes=[], floor=0),
                   header=_header(), deck=[])
     fields.update(screens)
@@ -189,8 +189,12 @@ def test_a_grid_lists_what_is_staged():
 # ------------------------------------------------------------ the changes
 
 
-def _seen(header, deck=()):
-    return NS(header=header, deck=[NS(card=c, bottled=False) for c in deck])
+def _seen(header, deck=(), **screens):
+    """What changes() reads: the header and deck, and for Q26 the event
+    screens and the room's event, none unless given."""
+    fields = dict(event=None, grid=None, room_event=None, phase=_core.Phase.Map)
+    fields.update(screens)
+    return NS(header=header, deck=[NS(card=c, bottled=False) for c in deck], **fields)
 
 
 def test_nothing_changed_is_no_line():

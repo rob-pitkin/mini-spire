@@ -366,6 +366,11 @@ struct ShopPotion {
 // entered, as StS computes them in the event's constructor. Named for the
 // observation slots they will fill (v2-spec §5.2.1, task #9), with each
 // event's use noted where it is set.
+// The card A Note For Yourself gives: a fresh profile's, an unupgraded Iron
+// Wave, because an episode has no previous run to have stored one (events.md
+// E8).
+inline constexpr CardId kNoteForYourselfCard = CardId::IronWave;
+
 struct EventState {
   bool active = false;
   EventId id = EventId::BigFish;
@@ -1259,6 +1264,12 @@ struct RunState {
   // lives in exactly one place.
   void leave_room();
 };
+
+// Whether `id` may be drawn for `run` (events.md §2.2): Dead Adventurer and
+// Mushrooms after floor 6, The Cleric with 35 gold, The Woman in Blue with 50,
+// The Divine Fountain with a removable curse. Read when the candidate lists are
+// built; public so a test fixture refuses an event the game would not offer.
+bool event_gate_passes(EventId id, const RunState& run);
 
 }  // namespace minispire
 

@@ -2818,11 +2818,8 @@ bool RunState::is_cursed() const {
   return false;
 }
 
-namespace {
-
-// Each event's gate, read when the candidate lists are built (events.md §2.2).
-// Face Trader's ("act 1 or 2") always passes in Act 1, and the shrines have
-// none.
+// Face Trader's gate ("act 1 or 2") always passes in Act 1, and the shrines
+// have none.
 bool event_gate_passes(EventId id, const RunState& run) {
   switch (id) {
     case EventId::DeadAdventurer:
@@ -2838,8 +2835,6 @@ bool event_gate_passes(EventId id, const RunState& run) {
       return true;
   }
 }
-
-}  // namespace
 
 std::vector<EventId> RunState::event_candidates() const {
   std::vector<EventId> out;
@@ -3337,14 +3332,12 @@ bool RunState::choose_event_option(EventOption option) {
       break;
 
     case EventOption::ScrapOozeReachIn: {
-      take_event_damage(
-          kScrapOozeDamage + event.attempts * kScrapOozeDamageStep,
-          EventDamage::Unowned);
+      take_event_damage(scrap_ooze_damage(event.attempts),
+                        EventDamage::Unowned);
       if (is_terminal()) return true;
       const int roll =
           std::uniform_int_distribution<int>(0, 99)(event_rng_for_floor());
-      const int chance =
-          kScrapOozeChance + event.attempts * kScrapOozeChanceStep;
+      const int chance = scrap_ooze_chance(event.attempts);
       if (!scrap_ooze_finds_relic(roll, chance)) {
         ++event.attempts;  // the screen repeats, dearer and likelier
         return true;
@@ -3478,7 +3471,7 @@ bool RunState::choose_event_option(EventOption option) {
       // directly with every relic's onObtainCard (the Eggs, Ceramic Fish) and
       // no Omamori check, which add_card is for a card that is not a curse.
       // Then a card is stored: removed, and the Iron Wave may be the one.
-      add_card(Card{CardId::IronWave});
+      add_card(Card{kNoteForYourselfCard});
       queue_event_deck_choice(DeckChoicePurpose::Store);
       break;
     case EventOption::NoteForYourselfIgnore:

@@ -1160,3 +1160,193 @@ Mutations: 27 Python, all caught, one after a fix (the shop drawn as the
 plain menu: the purchase test now checks the box's bottom border); 10 engine
 and 3 fixture mutations, all caught (one fixture mutation was first written
 so that it changed nothing, and was rerun correctly).
+
+### 9.6 Step 6: events (2026-12-27; Q25–Q26 ruled (a) by Rob, 2026-12-27)
+
+`EventView`: the event, its screen, the amounts fixed on entry
+(`EventState`), We Meet Again's offered potion and card, Dead Adventurer's
+elite, and every option of the screen, an option the event does not offer
+now greyed in place. Today `build_menu` lists them as enum names ("Big Fish
+Banana"), which says nothing about what an option does. 25 events, 56
+option ids (events.md §5); 4 events have no option at all (Match and Keep,
+Wheel of Change, Lab and Bonfire Spirits resolve on arrival, events.md
+§3.2), and every one-option screen (each Leave or Continue after a result)
+advances by itself.
+
+#### The event screen
+
+The plain menu panel, titled with the event's name, one numbered line per
+option: its label, as StS's button names it, then what it does, wrapped
+under the text (a mockup drawn with the real panel; the text is
+illustrative until Q25's sourcing pass):
+
+```
+╭──────────────────────────────────────── DEAD ADVENTURER ─────────────────────────────────────────╮
+│ The elite nearby: Gremlin Nob.                                                                   │
+│                                                                                                  │
+│  ▸ (0) Search         Find loot. 25% chance the elite returns and you fight it.                  │
+│    (1) Leave                                                                                     │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭───────────────────────────────────────── WE MEET AGAIN ──────────────────────────────────────────╮
+│    (0) Give Potion    Give up Fire Potion. Obtain a random relic.                                │
+│  ▸ (1) Give Gold      Give up 87 Gold. Obtain a random relic.                                    │
+│    (2) Give Card      Requires a card that is neither a starter card nor a curse.                │
+│    (3) Attack         Leave with nothing.                                                        │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+- **The numbers** on a button come from the engine, as Neow's (Q14) and
+  the rest site's (Q22) do: `EventOptionView` gains `amount` and `amount2`,
+  filled from the values the option applies. Most are `EventState`'s
+  entry amounts (Big Fish's heal, Golden Idol's damage and Max HP loss,
+  World of Goop's gold, Shining Light's and Face Trader's damage, the
+  Cleric's and Mushrooms' heals, We Meet Again's gold). Two are worked out
+  from the attempts so far, which is why Python must not do it: Dead
+  Adventurer's fight chance (`dead_adventurer_chance`) and Scrap Ooze's
+  damage and chance. Fixed numbers (the Cleric's 35 and 50 gold, Wing
+  Statue's 50–80 gold, the Woman in Blue's prices) are in the text.
+- **Scrap Ooze's chance** is shown as StS states it, "25%", though the
+  real odds are 26% (`scrap_ooze_finds_relic`; the wiki gives the real
+  odds).
+  The TUI shows what the game shows.
+- **A greyed option** shows its locked text in place of what it does, as
+  StS does (`setDialogOption(…, true)` with its own text: GoldenWing's
+  disabled Destroy is `OPTIONS[5] + 10 + OPTIONS[6]`, built around the 10
+  damage it requires, in place of the enabled `OPTIONS[2] + 50 +
+  OPTIONS[3] + 80 + OPTIONS[4]`).
+  10 of the 56 options can be greyed (counted in `event_options`: Shining
+  Light's Enter, the Cleric's Heal and Purify, Wing Statue's Destroy,
+  Living Wall's Grow, Upgrade Shrine's Pray, Ominous Forge's Forge, and We
+  Meet Again's three gifts), each for exactly one cause, so the locked
+  text is fixed per option and needs no reason from the engine.
+- **We Meet Again's offers** are named on their buttons from the view's
+  `offered_potion` and `offered_card`, and the gold from `amount`.
+- **Dead Adventurer's elite** is a note above the options. StS conveys it
+  only through the body's description (narrative, so not copied, Q6 (a));
+  the view carries it for that reason (v2-spec §5.2.1), and the note says
+  it plainly.
+- **Note For Yourself's card** is always an unupgraded Iron Wave (events.md
+  E8), so its text names it.
+- **What follows an option** is the screen the engine puts on top: a deck
+  grid ("Remove a card · The Cleric", step 4), a fight, or the reward
+  screen (Lab, the Woman in Blue, Wheel of Change's relic). Results show on
+  the change line.
+- Height: at most 4 options on a screen (We Meet Again, the Woman in
+  Blue), so a few lines; nothing scrolls.
+
+#### The text
+
+56 rows in an `.inc` file, as Neow's and the rest site's: the option, its
+label, what it does with "{}" where `amount` and `amount2` go, and its
+locked text (empty for an option the engine never greys). Narrative and
+flavour are never copied (Q6 (a)); the label and the functional text follow
+the game's buttons, which wiki.gg's event pages quote. The 25 event names
+are already bound (`event_name`).
+
+#### Testing
+
+A fixture, as the room fixture: `_core.event_fixture_run_env(seed, event,
+relics=(), gold=None, hp=None, potions=(), floor=1)`, a run in the event's
+room after its entry rolls, built as `begin_event` builds it. It refuses an
+event whose gate the run does not pass (`event_gate_passes`, lifted out of
+its anonymous namespace for this, as `reward_pool` was), so no test draws a
+screen the game never shows: Dead Adventurer and Mushrooms need floor 7 or
+more, the Cleric 35 gold, the Woman in Blue 50, the Divine Fountain a curse.
+The `floor` walks the map's edges to that row without entering rooms, so
+the map view stays a real path. The app tests assert what holds for every
+roll: the number pressed applies the option the button names, and the
+amount on the button is what changed.
+
+#### Q25: the event text now or with #78 (ruled (a) by Rob, 2026-12-27: written in step 6, the event's name and what each option does, no narrative)
+
+The event screen is nothing but its options' text: 56 options, each with a
+label, what it does and, for the greyed ones, a locked text.
+
+- (a) Write all 56 in step 6, sourced as Neow's were: the numbers and where
+  they go from the decompiled event classes (`OPTIONS[0] + this.dmg +
+  OPTIONS[1]`), the wording checked against each event's wiki.gg page.
+  This moves the events' part of #78 forward, as Q15 did Neow's.
+  Recommended: with names only, a player cannot tell Banana from Donut.
+- (b) Show the labels ("Banana", "Donut") and the numbers bare until #78.
+
+#### Q26: naming an event that has no screen of its own (ruled (a) by Rob, 2026-12-27)
+
+Four events resolve on arrival (Match and Keep, Wheel of Change, Lab,
+Bonfire Spirits), and every event's result screen advances by itself, so the
+player lands on the map, a grid or the reward screen with only the change
+line to say what happened: "Gold +100", with nothing saying it was Wheel of
+Change. StS shows each event's name on its screens.
+
+- (a) The change line starts with the event's name when a step entered an
+  event room or ended its event: "Wheel of Change: Gold +100", "Match and
+  Keep: Added Anger · Added Bash", and "Match and Keep: nothing" when no
+  pair was found. The view says which event the room held, `room_event`,
+  read from state the engine already keeps: a `?` that becomes an event is
+  entered as `RoomType::Unknown`, and `run.event` stays the room's event
+  until the next room (the rule We Meet Again's potion lock relies on). No
+  new engine state. Recommended.
+- (b) Nothing: the change line shows the result alone.
+
+### Step 6 (2026-12-27): events (§9.6, Q25–Q26)
+
+- **The text (Q25 (a))**: `src/event_option_descriptions.inc`, 56 rows of
+  {option, label, what it does, locked text}, looked up by
+  `event_option_label`, `event_option_description` and
+  `event_option_locked`. Labels are StS's button names (Reach Inside,
+  Gather Gold, Leave It); texts are the game's functional wording as the 21
+  events' wiki.gg pages quote it, with the numbers placed where the
+  decompiled class concatenates them. Ours, because the game's says less
+  than the button shows or does: Stomp (the game's "Anger the Mushrooms"),
+  Trade ("50%: Good Face. 50%: Bad Face."), Rummage (the wiki's "a special
+  relic", where the button previews Warped Tongs), and nine of the ten
+  locked texts, which neither source quotes. Destroy's follows the wiki.
+- **The numbers**: `EventOptionView` gained `amount` and `amount2`
+  (`event_option_amounts` in run_view.cc). `scrap_ooze_damage` and
+  `scrap_ooze_chance` joined `dead_adventurer_chance` in event.h, and the
+  engine now calls them, so the button and the attempt read one formula.
+  Fixed numbers are written in the text; a test checks each against its
+  constant. `{potion}` and `{card}` are the view's offers;
+  `kNoteForYourselfCard` (run_state.h) is the noted card, used by the
+  engine and set as Note For Yourself's `offered_card`.
+- **The screen**: the plain menu panel, `f"{label:<15}{text}"`
+  (`menus.EVENT_LABEL_WIDTH`, `menus.event_text`), a greyed button showing
+  its locked text, and Dead Adventurer's note "The elite that may return:
+  …". Every button fits one line at 100 columns with three-digit numbers
+  and the longest potion and card names (tested).
+- **The change line (Q26 (a))**: `RunView.room_event`, set while
+  `current_room` is `Unknown`. `menus.changes` heads a step's changes with
+  the event's name when the step entered the event's room or started on its
+  screen or on a grid it opened. With nothing changed: no line on arriving
+  at the event's screen (the screen names it), the name alone when the
+  event hands over to a fight, grid or reward screen ("Lab"), and
+  "{name}: nothing" otherwise (Leave, Match and Keep! with no pair, a
+  search that found nothing).
+- **The fixture**: `_core.event_fixture_run_env(seed, event, relics=(),
+  cards=(), potions=(), gold=None, hp=None, floor=1)`. It sets
+  `current_room` and calls `begin_event`, since `enter_room` would draw
+  the event, so room-entry relics do not fire. `event_gate_passes` left
+  run_state.cc's anonymous namespace for it. It refuses a failed gate, a
+  floor outside 1 to 15, more potions than slots, a relic listed twice,
+  gold below 0 and HP outside 1 to Max HP.
+- **Corrected**: §9.6's fixture had no `cards`, so the Divine Fountain's
+  gate, Give Card and Destroy could not be built; it has them now. The
+  mockup's label column was 14; "Take and Give" then left one space, so it
+  is 15. Note For Yourself's text lost its "Then" so that the longest card
+  name fits.
+- **Not followed**: StS relabels Dead Adventurer's Search as Continue after
+  a reward, and Reach Inside after a failed attempt; each keeps its first
+  label here, with the same text and numbers.
+
+Tests: C++ 1923 (7 new in test_run_view.cc: every option has a label and a
+text, and a locked text exactly when it can be greyed; each of those ten
+greys in the state its condition names; "{}", "{potion}" and "{card}"
+exactly where the view has a value, over all 56 options; the amount is what
+the option changes, for the six whose change is the amount alone, Golden
+Idol's two and the noted card; the repeated buttons state the next attempt;
+the fixed numbers match the constants; `room_event` holds until the next
+room). pytest 397 (366 + 31, all in test_events.py; test_menus.py's view
+builders gained the fields `changes` reads). Mutations: 10 Python, 9 engine
+and 4 fixture, all caught. A first run of the fixture four was void: a
+same-length Python mutation restored within the same second left a stale
+`.pyc`, which failed every later run; rerun with `PYTHONDONTWRITEBYTECODE=1`.

@@ -165,6 +165,12 @@ struct RestView {
 struct EventOptionView {
   EventOption option = EventOption::BigFishBanana;
   int action = -1;
+  // The numbers the option's text states, in its order (the "{}" of
+  // event_option_description; run-tui.md §9.6). Most are fixed on entry;
+  // Dead Adventurer's chance and Scrap Ooze's damage and chance grow with
+  // the attempts so far. 0 when the text states none.
+  int amount = 0;
+  int amount2 = 0;
 };
 
 // The event, its screen, and the numbers its options state, fixed on entry
@@ -177,7 +183,8 @@ struct EventView {
   int hp_amount2 = 0;
   int gold_amount = 0;
   int attempts = 0;
-  // We Meet Again's offers: a potion from the belt, a card from the deck.
+  // We Meet Again's offers: a potion from the belt, a card from the deck. A
+  // Note For Yourself's card is the one its note gives (kNoteForYourselfCard).
   std::optional<PotionId> offered_potion;
   std::optional<CardId> offered_card;
   // Dead Adventurer: the elite under the body, which the observation also
@@ -229,6 +236,11 @@ struct RunView {
   std::optional<EventView> event;
   std::optional<ChestView> chest;
   std::optional<GridView> grid;
+  // The event this room held, from the moment it is entered until the next
+  // room, whatever is on top: its screens, a grid or fight it opened, the
+  // reward screen after it, the map (run-tui.md §9.6, Q26). Empty in a room
+  // that is not an event, a `?` that became a fight or a shop included.
+  std::optional<EventId> room_event;
 };
 
 RunView run_view(const RunState& run);
@@ -240,5 +252,14 @@ RunView run_view(const RunState& run);
 // RestUnusable::None and for an id with no row.
 const char* rest_option_description(RestOption option);
 const char* rest_unusable_description(RestUnusable reason);
+
+// An event option's button, from event_option_descriptions.inc (run-tui.md
+// §9.6, Q25): its label as StS's button names it, what it does, and what it
+// says when the event greys it out. The text marks where the numbers go:
+// "{}" for EventOptionView::amount then amount2, "{potion}" and "{card}" for
+// EventView's offers. The locked text is "" for an option no event greys.
+const char* event_option_label(EventOption option);
+const char* event_option_description(EventOption option);
+const char* event_option_locked(EventOption option);
 
 }  // namespace minispire

@@ -156,6 +156,16 @@ inline int dead_adventurer_chance(int found) {
   return kDeadAdventurerChance + found * kDeadAdventurerChanceStep;
 }
 
+// Reach In's damage and the chance its button states after `failed` attempts:
+// 3, 4, 5… and 25, 35, 45…. The stated chance is not the odds, which are one
+// point higher (scrap_ooze_finds_relic).
+inline int scrap_ooze_damage(int failed) {
+  return kScrapOozeDamage + failed * kScrapOozeDamageStep;
+}
+inline int scrap_ooze_chance(int failed) {
+  return kScrapOozeChance + failed * kScrapOozeChanceStep;
+}
+
 // Gates (events.md §2.2).
 inline constexpr int kEventsLateFloor = 6;  // Dead Adventurer, Mushrooms: floor > 6
 inline constexpr int kClericMinGold = 35;

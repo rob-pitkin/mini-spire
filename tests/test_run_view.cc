@@ -374,6 +374,275 @@ TEST(RunView, GoldenIdolsFirstScreenShowsOnlyItsOwnOptions) {
   EXPECT_EQ(v.event->options[1].option, EventOption::GoldenIdolLeave);
 }
 
+// Where every event can be entered with every option live: past the late
+// floor, 200 gold (the Cleric's Purify, any We Meet Again gift), a potion, a
+// card that is neither a starter nor a curse and deals 10 (Give Card,
+// Destroy), and 30 HP missing, so no heal is capped. Standing in a `?`.
+RunState at_any_event() {
+  RunState run = on_the_map();
+  run.floor = kEventsLateFloor + 1;
+  run.gold = 200;
+  run.hp = run.max_hp - 30;
+  run.add_card(Card{CardId::Clothesline});
+  run.obtain_potion(PotionId::FirePotion);
+  run.current_room = RoomType::Unknown;
+  return run;
+}
+
+int placeholders(const std::string& text) {
+  int n = 0;
+  for (size_t at = text.find("{}"); at != std::string::npos;
+       at = text.find("{}", at + 2)) {
+    ++n;
+  }
+  return n;
+}
+
+EventOptionView event_button(const RunState& run, EventOption option) {
+  const RunView v = run_view(run);
+  if (v.event) {
+    for (const EventOptionView& o : v.event->options) {
+      if (o.option == option) return o;
+    }
+  }
+  throw std::logic_error("no such event button");
+}
+
+TEST(RunView, EveryEventOptionHasItsButton) {
+  // The ten options an event can grey (RunState::event_options' conditions)
+  // say why; no other has a locked text, which would never show.
+  const std::set<EventOption> greyable = {
+      EventOption::ClericHeal,          EventOption::ClericPurify,
+      EventOption::WingStatueDestroy,   EventOption::LivingWallGrow,
+      EventOption::ShiningLightEnter,   EventOption::UpgradeShrinePray,
+      EventOption::OminousForgeForge,   EventOption::WeMeetAgainGivePotion,
+      EventOption::WeMeetAgainGiveGold, EventOption::WeMeetAgainGiveCard};
+  for (int i = 0; i < kNumEventOptionIds; ++i) {
+    const auto option = static_cast<EventOption>(i);
+    EXPECT_STRNE(event_option_label(option), "") << i;
+    EXPECT_STRNE(event_option_description(option), "") << i;
+    EXPECT_EQ(std::string(event_option_locked(option)).empty(),
+              greyable.count(option) == 0)
+        << i;
+  }
+}
+
+TEST(RunView, EachGreyableEventOptionGreys) {
+  // The other half of the set above: each of the ten really is greyed, in
+  // the state its condition names. From a fresh run: 99 gold, no potion, and
+  // the starter deck, whose biggest hit is Bash's 8 and every card a starter.
+  struct Case {
+    EventId event;
+    EventOption option;
+    void (*setup)(RunState&);
+  };
+  const Case cases[] = {
+      {EventId::TheCleric, EventOption::ClericHeal,
+       [](RunState& r) { r.gold = kClericHealCost - 1; }},
+      {EventId::TheCleric, EventOption::ClericPurify,
+       [](RunState& r) { r.gold = kClericPurifyCost - 1; }},
+      {EventId::WingStatue, EventOption::WingStatueDestroy, [](RunState&) {}},
+      {EventId::LivingWall, EventOption::LivingWallGrow,
+       [](RunState& r) { r.master_deck.clear(); }},
+      {EventId::ShiningLight, EventOption::ShiningLightEnter,
+       [](RunState& r) { r.master_deck.clear(); }},
+      {EventId::UpgradeShrine, EventOption::UpgradeShrinePray,
+       [](RunState& r) { r.master_deck.clear(); }},
+      {EventId::OminousForge, EventOption::OminousForgeForge,
+       [](RunState& r) { r.master_deck.clear(); }},
+      {EventId::WeMeetAgain, EventOption::WeMeetAgainGivePotion,
+       [](RunState&) {}},
+      {EventId::WeMeetAgain, EventOption::WeMeetAgainGiveGold,
+       [](RunState& r) { r.gold = kWeMeetAgainMinGold - 1; }},
+      {EventId::WeMeetAgain, EventOption::WeMeetAgainGiveCard,
+       [](RunState&) {}},
+  };
+  for (const Case& c : cases) {
+    RunState run = on_the_map();
+    c.setup(run);
+    run.begin_event(c.event);
+    EXPECT_EQ(event_button(run, c.option).action, -1)
+        << static_cast<int>(c.option);
+  }
+}
+
+TEST(RunView, EventTextHasANumberExactlyWhereTheViewHasOne) {
+  // As Neow's: a "{}" with no amount would print 0, and an amount with no
+  // "{}" would never be shown. at_any_event makes every amount above 0 for any
+  // roll (Goop's loss is at least 20, We Meet Again's gift at least 50).
+  // Golden Idol's second screen is reached by Take.
+  std::set<EventOption> seen;
+  for (int i = 0; i < kNumEvents; ++i) {
+    const auto id = static_cast<EventId>(i);
+    RunState run = at_any_event();
+    run.begin_event(id);
+    std::vector<EventOptionView> options;
+    if (const RunView v = run_view(run); v.event) options = v.event->options;
+    if (id == EventId::GoldenIdol) {
+      ASSERT_TRUE(run.choose_event_option(EventOption::GoldenIdolTake));
+      // Held in a variable: a range-for over run_view(run).event->options
+      // would iterate a destroyed temporary (its lifetime is extended only
+      // for the expression's own result, not one reached through ->).
+      const RunView second = run_view(run);
+      options.insert(options.end(), second.event->options.begin(),
+                     second.event->options.end());
+    }
+    const RunView v = run_view(run);
+    for (const EventOptionView& o : options) {
+      seen.insert(o.option);
+      const std::string text = event_option_description(o.option);
+      const int slots = placeholders(text);
+      EXPECT_LE(slots, 2) << text;
+      EXPECT_EQ(slots >= 1, o.amount > 0) << text;
+      EXPECT_EQ(slots >= 2, o.amount2 > 0) << text;
+      const bool potion = o.option == EventOption::WeMeetAgainGivePotion;
+      const bool card = o.option == EventOption::WeMeetAgainGiveCard ||
+                        o.option == EventOption::NoteForYourselfTakeAndGive;
+      EXPECT_EQ(text.find("{potion}") != std::string::npos, potion) << text;
+      EXPECT_EQ(text.find("{card}") != std::string::npos, card) << text;
+      // A name the text asks for is there whenever the button can be pressed.
+      if (potion && o.action >= 0) {
+        EXPECT_TRUE(v.event->offered_potion.has_value());
+      }
+      if (card && o.action >= 0) EXPECT_TRUE(v.event->offered_card.has_value());
+    }
+  }
+  for (int i = 0; i < kNumEventOptionIds; ++i) {
+    EXPECT_TRUE(seen.count(static_cast<EventOption>(i)))
+        << "never shown: " << i;
+  }
+}
+
+TEST(RunView, EventNumbersAreWhatTheOptionChanges) {
+  // Options whose change is the amount alone, for every roll; one whose
+  // result also draws a relic (Scrap Ooze, We Meet Again) is not here, since
+  // the relic can change HP or gold too.
+  struct Case {
+    EventId event;
+    EventOption option;
+    int RunState::* field;
+    int sign;  // +1: the field rises by the amount; -1: it falls
+  };
+  const Case cases[] = {
+      {EventId::BigFish, EventOption::BigFishBanana, &RunState::hp, +1},
+      {EventId::TheCleric, EventOption::ClericHeal, &RunState::hp, +1},
+      {EventId::Mushrooms, EventOption::MushroomsEat, &RunState::hp, +1},
+      {EventId::ShiningLight, EventOption::ShiningLightEnter, &RunState::hp,
+       -1},
+      {EventId::FaceTrader, EventOption::FaceTraderTouch, &RunState::hp, -1},
+      {EventId::WorldOfGoop, EventOption::GoopLeave, &RunState::gold, -1},
+  };
+  for (const Case& c : cases) {
+    RunState run = at_any_event();
+    run.begin_event(c.event);
+    const int amount = event_button(run, c.option).amount;
+    const int before = run.*c.field;
+    ASSERT_TRUE(run.choose_event_option(c.option));
+    EXPECT_EQ(run.*c.field - before, c.sign * amount)
+        << static_cast<int>(c.option);
+  }
+  // Golden Idol's second screen, after Take: Smash's damage, Hide's Max HP.
+  for (const auto& [option, field] :
+       {std::pair{EventOption::GoldenIdolSmash, &RunState::hp},
+        std::pair{EventOption::GoldenIdolHide, &RunState::max_hp}}) {
+    RunState run = at_any_event();
+    run.begin_event(EventId::GoldenIdol);
+    ASSERT_TRUE(run.choose_event_option(EventOption::GoldenIdolTake));
+    const int amount = event_button(run, option).amount;
+    const int before = run.*field;
+    ASSERT_TRUE(run.choose_event_option(option));
+    EXPECT_EQ(before - run.*field, amount) << static_cast<int>(option);
+  }
+  // The noted card is the one obtained.
+  RunState run = at_any_event();
+  run.begin_event(EventId::NoteForYourself);
+  const std::optional<CardId> noted = run_view(run).event->offered_card;
+  ASSERT_TRUE(noted.has_value());
+  const size_t deck = run.master_deck.size();
+  ASSERT_TRUE(run.choose_event_option(EventOption::NoteForYourselfTakeAndGive));
+  ASSERT_EQ(run.master_deck.size(), deck + 1);
+  EXPECT_EQ(run.master_deck.back().card_id, *noted);
+}
+
+TEST(RunView, RepeatedEventButtonsStateTheNextAttempt) {
+  // Dead Adventurer's chance rises by 25 a reward found; Scrap Ooze's damage
+  // by 1 and its stated chance by 10 a failed attempt: 3, 4, 5 and 25, 35, 45.
+  RunState run = at_any_event();
+  run.begin_event(EventId::DeadAdventurer);
+  EXPECT_EQ(event_button(run, EventOption::DeadAdventurerSearch).amount, 25);
+  run.event.attempts = 2;
+  EXPECT_EQ(event_button(run, EventOption::DeadAdventurerSearch).amount, 75);
+
+  run = at_any_event();
+  run.begin_event(EventId::ScrapOoze);
+  EventOptionView reach = event_button(run, EventOption::ScrapOozeReachIn);
+  EXPECT_EQ(reach.amount, 3);
+  EXPECT_EQ(reach.amount2, 25);
+  run.event.attempts = 2;
+  reach = event_button(run, EventOption::ScrapOozeReachIn);
+  EXPECT_EQ(reach.amount, 5);
+  EXPECT_EQ(reach.amount2, 45);
+}
+
+TEST(RunView, EventOptionTextsStateTheEnginesConstants) {
+  // The numbers written into the text, checked against the constants the
+  // engine applies, so a change to one cannot leave the other behind.
+  const std::pair<const char*, int> cases[] = {
+      {event_option_description(EventOption::BigFishDonut), kBigFishMaxHp},
+      {event_option_description(EventOption::ClericHeal), kClericHealCost},
+      {event_option_locked(EventOption::ClericHeal), kClericHealCost},
+      {event_option_description(EventOption::ClericPurify), kClericPurifyCost},
+      {event_option_locked(EventOption::ClericPurify), kClericPurifyCost},
+      {event_option_description(EventOption::WingStatuePray),
+       kWingStatueDamage},
+      {event_option_description(EventOption::WingStatueDestroy),
+       kWingStatueGoldMin},
+      {event_option_description(EventOption::WingStatueDestroy),
+       kWingStatueGoldMax},
+      {event_option_locked(EventOption::WingStatueDestroy),
+       kWingStatueAttackDamage},
+      {event_option_description(EventOption::GoopGather), kGoopGold},
+      {event_option_description(EventOption::GoopGather), kGoopDamage},
+      {event_option_description(EventOption::SsssserpentAgree),
+       kSsssserpentGold},
+      {event_option_description(EventOption::ShiningLightEnter),
+       kShiningLightUpgrades},
+      {event_option_description(EventOption::GoldenShrinePray),
+       kGoldenShrineGold},
+      {event_option_description(EventOption::GoldenShrineDesecrate),
+       kGoldenShrineDesecrateGold},
+      {event_option_description(EventOption::FaceTraderTouch), kFaceTraderGold},
+      {event_option_locked(EventOption::WeMeetAgainGiveGold),
+       kWeMeetAgainMinGold},
+      {event_option_description(EventOption::WomanInBlueBuyOne),
+       kWomanInBlueCostOne},
+      {event_option_description(EventOption::WomanInBlueBuyTwo),
+       kWomanInBlueCostTwo},
+      {event_option_description(EventOption::WomanInBlueBuyThree),
+       kWomanInBlueCostThree},
+  };
+  for (const auto& [text, number] : cases) {
+    EXPECT_NE(std::string(text).find(std::to_string(number)), std::string::npos)
+        << text << " / " << number;
+  }
+}
+
+TEST(RunView, RoomEventNamesTheEventUntilTheNextRoom) {
+  RunState run = at_any_event();
+  run.begin_event(EventId::Purifier);
+  EXPECT_EQ(run_view(run).room_event, EventId::Purifier);
+  // Its last screen advances by itself, back to the map, still in its room.
+  ASSERT_TRUE(run.choose_event_option(EventOption::PurifierLeave));
+  ASSERT_EQ(run.phase, Phase::Map);
+  EXPECT_EQ(run_view(run).room_event, EventId::Purifier);
+  run.enter_room(RoomType::Rest);
+  EXPECT_FALSE(run_view(run).room_event.has_value());
+  // A `?` that became a fight is entered as that fight's room.
+  run = at_any_event();
+  run.enter_room(RoomType::Monster, /*unknown_node=*/true);
+  EXPECT_FALSE(run_view(run).room_event.has_value());
+}
+
 TEST(RunView, TheMapOffersTheFirstRowBeforeTheFirstRoom) {
   const RunState run = on_the_map();
   const RunView v = run_view(run);

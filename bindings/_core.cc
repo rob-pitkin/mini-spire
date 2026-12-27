@@ -1289,6 +1289,28 @@ PYBIND11_MODULE(_core, m) {
       },
       py::arg("reason"), "Why a campfire button is greyed out; \"\" for None.");
 
+  // The event options' buttons (run-tui.md §9.6, Q25): "{}" is amount then
+  // amount2, "{potion}" and "{card}" the EventView's offers.
+  m.def(
+      "event_option_label",
+      [](EventOption option) {
+        return std::string(event_option_label(option));
+      },
+      py::arg("option"), "An event option's button name.");
+  m.def(
+      "event_option_description",
+      [](EventOption option) {
+        return std::string(event_option_description(option));
+      },
+      py::arg("option"), "What an event option does.");
+  m.def(
+      "event_option_locked",
+      [](EventOption option) {
+        return std::string(event_option_locked(option));
+      },
+      py::arg("option"),
+      "What a greyed event option says; \"\" for one no event greys.");
+
   py::enum_<ChestSize>(m, "ChestSize")
       .value("Small", ChestSize::Small)
       .value("Medium", ChestSize::Medium)
@@ -1426,7 +1448,9 @@ PYBIND11_MODULE(_core, m) {
 
   py::class_<EventOptionView>(m, "EventOptionView")
       .def_readonly("option", &EventOptionView::option)
-      .def_readonly("action", &EventOptionView::action);
+      .def_readonly("action", &EventOptionView::action)
+      .def_readonly("amount", &EventOptionView::amount)
+      .def_readonly("amount2", &EventOptionView::amount2);
 
   py::class_<EventView>(m, "EventView")
       .def_readonly("id", &EventView::id)
@@ -1473,7 +1497,8 @@ PYBIND11_MODULE(_core, m) {
       .def_readonly("rest", &RunView::rest)
       .def_readonly("event", &RunView::event)
       .def_readonly("chest", &RunView::chest)
-      .def_readonly("grid", &RunView::grid);
+      .def_readonly("grid", &RunView::grid)
+      .def_readonly("room_event", &RunView::room_event);
 
   m.def(
       "relic_name", [](RelicId id) { return std::string(relic_name(id)); },
@@ -1652,4 +1677,64 @@ PYBIND11_MODULE(_core, m) {
       py::arg("gold") = std::nullopt, py::arg("hp") = std::nullopt,
       "A RunEnv standing in a shop, rest site or treasure room, with the "
       "relics obtained and the gold and HP set first. For tests.");
+
+  m.def(
+      "event_fixture_run_env",
+      [](uint64_t seed, EventId event, const std::vector<RelicId>& relics,
+         const std::vector<CardId>& cards, const std::vector<PotionId>& potions,
+         std::optional<int> gold, std::optional<int> hp, int floor) {
+        if (floor < 1 || floor > kMapHeight) {
+          throw std::invalid_argument("floor outside 1 to 15");
+        }
+        RunState run = RunState::start(seed);
+        run.neow_blessings.clear();
+        run.phase = Phase::Map;
+        for (RelicId id : relics) {
+          if (!run.obtain_relic(id)) {
+            throw std::invalid_argument("a relic listed twice");
+          }
+        }
+        // As obtained, so a held Egg upgrades them, but past Omamori, which
+        // would otherwise take a curse the test asked for.
+        for (CardId id : cards) run.add_card_past_omamori(Card{id});
+        for (PotionId id : potions) {
+          if (!run.obtain_potion(id)) {
+            throw std::invalid_argument("more potions than slots");
+          }
+        }
+        if (gold) {
+          if (*gold < 0) throw std::invalid_argument("gold below 0");
+          run.gold = *gold;
+        }
+        if (hp) {
+          if (*hp < 1 || *hp > run.max_hp) {
+            throw std::invalid_argument("HP outside 1 to Max HP");
+          }
+          run.hp = *hp;
+        }
+        // Up the map's edges without entering a room, so the path is real.
+        for (int f = 0; f < floor; ++f) {
+          const int column = run.available_paths().front();
+          ++run.floor;
+          run.column = column;
+          run.path.push_back(column);
+        }
+        if (!event_gate_passes(event, run)) {
+          throw std::invalid_argument("the game would not offer this event");
+        }
+        // enter_room would draw the event; this is its `?` branch with the
+        // event given. Room-entry relics do not fire.
+        run.current_room = RoomType::Unknown;
+        run.begin_event(event);
+        return RunEnv(std::move(run));
+      },
+      py::arg("seed"), py::arg("event"),
+      py::arg("relics") = std::vector<RelicId>{},
+      py::arg("cards") = std::vector<CardId>{},
+      py::arg("potions") = std::vector<PotionId>{},
+      py::arg("gold") = std::nullopt, py::arg("hp") = std::nullopt,
+      py::arg("floor") = 1,
+      "A RunEnv in `event`'s room on `floor`, as begin_event leaves it, with "
+      "the relics, cards and potions obtained and the gold and HP set first. "
+      "Refuses an event whose gate the run does not pass. For tests.");
 }

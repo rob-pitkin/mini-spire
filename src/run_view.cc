@@ -1,6 +1,7 @@
 #include "run_view.h"
 
 #include <cstdint>
+#include <utility>
 
 #include "combat_view.h"
 #include "turn_loop.h"
@@ -191,6 +192,35 @@ std::vector<EventOption> screen_options(EventId id, int screen) {
   return out;
 }
 
+// The numbers `option`'s button states, in the order of its text's "{}":
+// the ones the option applies (RunState::choose_event_option reads the
+// same fields), or, for the two that repeat, what the next attempt costs and
+// risks.
+std::pair<int, int> event_option_amounts(const EventState& e,
+                                         EventOption option) {
+  using O = EventOption;
+  switch (option) {
+    case O::BigFishBanana:      // heal
+    case O::ClericHeal:         // heal
+    case O::GoldenIdolSmash:    // damage
+    case O::MushroomsEat:       // heal
+    case O::ShiningLightEnter:  // damage
+    case O::FaceTraderTouch:    // damage
+      return {e.hp_amount, 0};
+    case O::GoldenIdolHide:  // Max HP
+      return {e.hp_amount2, 0};
+    case O::GoopLeave:            // gold lost
+    case O::WeMeetAgainGiveGold:  // gold given
+      return {e.gold_amount, 0};
+    case O::DeadAdventurerSearch:
+      return {dead_adventurer_chance(e.attempts), 0};
+    case O::ScrapOozeReachIn:
+      return {scrap_ooze_damage(e.attempts), scrap_ooze_chance(e.attempts)};
+    default:
+      return {0, 0};
+  }
+}
+
 EventView event_view(const RunState& run, const Legal& legal) {
   const EventState& e = run.event;
   EventView v;
@@ -209,11 +239,15 @@ EventView event_view(const RunState& run, const Legal& legal) {
       if (card.uid == e.card_uid) v.offered_card = card.card_id;
     }
   }
+  if (e.id == EventId::NoteForYourself) v.offered_card = kNoteForYourselfCard;
   if (e.id == EventId::DeadAdventurer) v.elite = e.elite;
   for (EventOption option : screen_options(e.id, e.screen)) {
-    v.options.push_back(EventOptionView{
-        option, legal(encode_action(ActionBlock::EventOption,
-                                    static_cast<int>(option)))});
+    const auto [amount, amount2] = event_option_amounts(e, option);
+    v.options.push_back(
+        EventOptionView{option,
+                        legal(encode_action(ActionBlock::EventOption,
+                                            static_cast<int>(option))),
+                        amount, amount2});
   }
   return v;
 }
@@ -276,6 +310,11 @@ RunView run_view(const RunState& run) {
   for (const Card& card : run.master_deck) {
     v.deck.push_back(DeckCardView{card.card_id, card.bottle != Bottle::None});
   }
+  // A `?` that stays a `?` is an event (enter_room), and `run.event` is the
+  // room's until the next room resets it. The one `?` with no event, every
+  // list exhausted, is not reachable in an act: a path has at most 12 `?`
+  // floors and the lists hold 25 events.
+  if (run.current_room == RoomType::Unknown) v.room_event = run.event.id;
   switch (v.screen) {
     case RunScreen::Grid:
       v.grid = grid_view(run, legal);
@@ -341,6 +380,24 @@ constexpr RestUnusableText kRestUnusableTexts[] = {
 #include "rest_unusable_descriptions.inc"  // NOLINT
 };
 
+struct EventOptionText {
+  EventOption option;
+  const char* label;
+  const char* text;
+  const char* locked;
+};
+
+constexpr EventOptionText kEventOptionTexts[] = {
+#include "event_option_descriptions.inc"  // NOLINT
+};
+
+const EventOptionText* event_option_text(EventOption option) {
+  for (const EventOptionText& row : kEventOptionTexts) {
+    if (row.option == option) return &row;
+  }
+  return nullptr;
+}
+
 }  // namespace
 
 const char* rest_option_description(RestOption option) {
@@ -355,6 +412,21 @@ const char* rest_unusable_description(RestUnusable reason) {
     if (row.reason == reason) return row.text;
   }
   return "";
+}
+
+const char* event_option_label(EventOption option) {
+  const EventOptionText* row = event_option_text(option);
+  return row ? row->label : "";
+}
+
+const char* event_option_description(EventOption option) {
+  const EventOptionText* row = event_option_text(option);
+  return row ? row->text : "";
+}
+
+const char* event_option_locked(EventOption option) {
+  const EventOptionText* row = event_option_text(option);
+  return row ? row->locked : "";
 }
 
 }  // namespace minispire

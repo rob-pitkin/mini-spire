@@ -186,7 +186,8 @@ def _named(counts: Counter, name) -> list[str]:
 def changes(before, after) -> list[str]:
     """What one step changed, read from the views either side of it (run-tui.md
     Q17): gold, Max HP, HP, relics, potions and the deck. Net changes, not
-    their sources, and nothing that is not in the views."""
+    their sources, and nothing that is not in the views. A step in an event
+    room is headed with the event's name (Q26)."""
     out = []
     b, a = before.header, after.header
     for label, was, now in (("Gold", b.gold, a.gold), ("Max HP", b.max_hp, a.max_hp),
@@ -220,7 +221,53 @@ def changes(before, after) -> list[str]:
     out += ["Upgraded " + n for n in _named(+upgraded, _core.card_name)]
     out += ["Removed " + n for n in _named(+gone, _core.card_name)]
     out += ["Added " + n for n in _named(+added, _core.card_name)]
-    return out
+    return _in_event(before, after, out)
+
+
+def _in_event(before, after, out: list[str]) -> list[str]:
+    """Names the event a step happened in (run-tui.md §9.6, Q26): a step that
+    entered an event room, or that started on the event's screen or on a grid
+    it opened. Its screens advance by themselves once a result is shown, and
+    four events have none, so without this "Gold +100" would not say it was
+    Wheel of Change.
+
+    With nothing changed: no line when the step only arrived at the event's
+    screen, which names it; the name alone when the event handed over to a
+    fight, a grid or the reward screen (Lab's potions are not changes until
+    claimed); otherwise "nothing"."""
+    event = after.room_event
+    if event is None:
+        return out
+    entered = before.room_event != event
+    on_event = before.event is not None or (
+        before.grid is not None and before.grid.event is not None)
+    if not (entered or on_event):
+        return out
+    name = _core.event_name(event)
+    if out:
+        return [f"{name}: {out[0]}"] + out[1:]
+    if entered and after.event is not None:
+        return []
+    if after.event is not None or after.phase == _core.Phase.Map:
+        return [f"{name}: nothing"]
+    return [name]
+
+
+#: The event buttons' label column: the longest labels, "Take and Give" and
+#: "Buy 3 Potions" (13), and two spaces (run-tui.md §9.6).
+EVENT_LABEL_WIDTH = 15
+
+
+def event_text(event, option) -> str:
+    """What an event button says (run-tui.md §9.6, Q25): what it does, with
+    the view's numbers and offers, or why it is greyed."""
+    locked = _core.event_option_locked(option.option)
+    if option.action < 0 and locked:
+        return locked
+    potion = _core.potion_name(event.offered_potion) if event.offered_potion is not None else ""
+    card = _core.card_name(event.offered_card) if event.offered_card is not None else ""
+    return _core.event_option_description(option.option).format(
+        option.amount, option.amount2, potion=potion, card=card)
 
 
 def build_menu(view) -> Menu | None:
@@ -281,8 +328,15 @@ def build_menu(view) -> Menu | None:
 
     if view.event is not None:
         e = view.event
-        buttons = [MenuButton(pretty(o.option), o.action) for o in e.options]
-        return Menu(_core.event_name(e.id), buttons)
+        buttons = [MenuButton(f"{_core.event_option_label(o.option):<{EVENT_LABEL_WIDTH}}"
+                              f"{event_text(e, o)}", o.action)
+                   for o in e.options]
+        notes = []
+        if e.elite is not None:
+            # StS tells it only through the body's description, which is
+            # narrative and not copied (Q6 (a)); the view carries it for this.
+            notes.append(f"The elite that may return: {pretty(e.elite)}.")
+        return Menu(_core.event_name(e.id), buttons, notes)
 
     if view.chest is not None:
         # Only with Cursed Key held (treasure-room.md C1 (a)), so the note is
