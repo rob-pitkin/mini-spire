@@ -1347,7 +1347,8 @@ PYBIND11_MODULE(_core, m) {
 
   py::class_<RelicSlotView>(m, "RelicSlotView")
       .def_readonly("id", &RelicSlotView::id)
-      .def_readonly("icon", &RelicSlotView::icon);
+      .def_readonly("icon", &RelicSlotView::icon)
+      .def_readonly("bottled", &RelicSlotView::bottled);
 
   py::class_<PotionSlotView>(m, "PotionSlotView")
       .def_readonly("id", &PotionSlotView::id)
@@ -1600,6 +1601,8 @@ PYBIND11_MODULE(_core, m) {
       .def_property_readonly("truncations", &RunEnv::truncations)
       .def_property_readonly("steps", &RunEnv::steps)
       .def_property_readonly("step_cap", &RunEnv::step_cap)
+      .def_property_readonly("run_seed",
+                             [](const RunEnv& e) { return e.state().run_seed; })
       .def_property_readonly("phase", [](const RunEnv& e) { return e.state().phase; })
       .def_property_readonly("floor", [](const RunEnv& e) { return e.state().floor; })
       .def_property_readonly("outcome", [](const RunEnv& e) { return e.state().outcome; })

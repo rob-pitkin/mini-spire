@@ -775,24 +775,100 @@ def build_belt_use(slot, *, focus: int | None = None) -> Panel:
     return Panel(Group(*body), title=_core.potion_name(slot.id).upper(), border_style="magenta")
 
 
-def build_run_end(view) -> Panel:
+def build_run_end(view, *, truncated: bool = False, log_path: str | None = None) -> Panel:
+    """The run's end (run-tui.md §5, §9.7): won or not, the floor and HP, the
+    boss once the run reached it, the step cap when it stopped the run, and
+    where the run was recorded."""
     won = view.outcome == _core.Outcome.Won
     banner = Text(
         "*** THE RUN IS WON ***" if won else "*** THE RUN IS OVER ***",
         style="bold green" if won else "bold red",
         justify="center",
     )
-    body = Text(f"\nFloor {view.header.floor}, HP {max(view.header.hp, 0)}/{view.header.max_hp}\n")
+    h = view.header
+    body = Text(f"\nFloor {h.floor}, HP {max(h.hp, 0)}/{h.max_hp}\n")
+    boss = pretty(h.boss)
+    if won:
+        body.append(f"Beat {boss}.\n")
+    elif h.floor > h.final_floor:
+        body.append(f"Reached the boss: {boss}.\n")
+    if truncated:
+        body.append("The step cap was reached.\n")
+    if log_path:
+        body.append(f"\nRun saved to {log_path}\n", style="dim")
     return Panel(Group(banner, body), title="MINI-SPIRE", border_style="bright_blue")
 
 
-def build_placeholder(tab: str) -> Panel:
-    """A tab whose drawing comes in a later step of run-tui.md §9."""
-    step = {"deck": 7, "relics": 7}[tab]
-    return Panel(
-        Text(f"Not drawn yet: the {tab} tab comes in step {step} of the TUI build.", style="dim"),
-        title=tab.upper(), border_style="grey50",
-    )
+# --- The deck and relics tabs (run-tui.md §9.7, Q27-Q28) ---------------------
+
+
+def _card_line(card) -> str:
+    """A card as a list draws it: the name, then its printed cost (Q16 (b))."""
+    return f"{_core.card_name(card):<20}{{{cost_str(_printed_cost(card))}}}"
+
+
+def _marked(i: int, label: str, *, focus: int | None) -> Text:
+    """A line of a read-only list: the highlight's mark, and no number, since
+    only the main tab acts (§4.4)."""
+    line = Text(f" {FOCUS_MARK if i == focus else ' '} {label}")
+    if i == focus:
+        line.stylize(FOCUS_STYLE)
+    return line
+
+
+def build_deck(view, *, focus: int | None = None) -> tuple[Table | None, Panel]:
+    """The deck tab (Q27 (a)): every card in the deck's order, which is the
+    order obtained and StS's default deck view, one line each; the
+    highlighted card drawn in full for the pinned region, as a grid does
+    (Q16 (b)). A bottled card names its bottle. Returns (pinned or None,
+    body)."""
+    # Each bottle takes its own card type, so the card id says which bottle
+    # holds it; the bottled flag says which copy.
+    bottles = {r.bottled: r.id for r in view.header.relics if r.bottled is not None}
+    body: list = []
+    for i, card in enumerate(view.deck):
+        label = _card_line(card.card)
+        if card.bottled and card.card in bottles:
+            label += f"   bottled ({_core.relic_name(bottles[card.card])})"
+        body.append(_marked(i, label, focus=focus))
+    if not view.deck:
+        body.append(Text("(no cards)", style="dim"))
+    count = len(view.deck)
+    title = f"DECK · {count} CARD{'' if count == 1 else 'S'}"
+    panel = Panel(Group(*body), title=title, border_style="grey50")
+    if focus is None or not 0 <= focus < count:
+        return None, panel
+    card = view.deck[focus].card
+    pinned = Table.grid()
+    pinned.add_row(build_card_box(card, _printed_cost(card)))
+    return pinned, panel
+
+
+#: The relics tab's name column: N'loth's Hungry Face, the longest of the 140
+#: names (20), and two spaces.
+RELIC_NAME_WIDTH = 22
+
+
+def build_relics(view) -> Panel:
+    """The relics tab (Q28 (a)): every relic held, in the order obtained, with
+    what its icon shows as the header draws it, and the card a bottle holds,
+    which StS's tooltip names. Descriptions come with #78."""
+    body: list = []
+    for r in view.header.relics:
+        line = Text(f"   {_core.relic_name(r.id):<{RELIC_NAME_WIDTH}}")
+        if r.icon > 0:
+            line.append(str(r.icon))
+        elif r.icon < 0:
+            line.append("greyed out")
+        if r.bottled is not None:
+            line.append(f"holds {_core.card_name(r.bottled)}")
+        if r.icon < 0:
+            line.stylize("dim")
+        body.append(line)
+    if not view.header.relics:
+        body.append(Text("(no relics)", style="dim"))
+    return Panel(Group(*body), title=f"RELICS · {len(view.header.relics)}",
+                 border_style="grey50")
 
 
 # --- The map (run-tui.md §9.3, Q13) -----------------------------------------
@@ -990,8 +1066,7 @@ def build_grid(view, menu, *, focus: int | None = None) -> tuple[Table | None, P
     body: list = [Text(note, style="cyan") for note in menu.notes]
     body.append(Text(""))
     for i, (button, option) in enumerate(zip(menu.buttons, grid.candidates)):
-        label = f"{_core.card_name(option.card):<20}{{{cost_str(_printed_cost(option.card))}}}"
-        body.append(_numbered(i, label, enabled=button.enabled, focus=focus))
+        body.append(_numbered(i, _card_line(option.card), enabled=button.enabled, focus=focus))
     if len(grid.candidates) == 0:
         body.append(Text("(nothing to choose)", style="dim"))
     panel = Panel(Group(*body), title=menu.title.upper(), border_style="yellow")

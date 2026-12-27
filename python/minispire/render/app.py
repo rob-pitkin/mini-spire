@@ -18,11 +18,12 @@ screen.py draws what it is handed. That is deliberate — see keys.py's module
 docstring.
 
 The screen (docs/design/run-tui.md §4.4): a header and a tab bar on every
-tab, then the tab. Only the game tab acts; the others are read-only. In a run
-the game tab is the fight screen during a fight, the map while a room is
-chosen, the reward screen and the deck grids (step 4), and otherwise the
-screen on top as a menu (Q7) until each screen gets its own drawing. Outside
-a fight, the tab bar says what the last step changed (Q17, Q18).
+tab, then the tab. Only the game tab acts; the map, deck and relics tabs are
+read-only. In a run the game tab is the fight screen during a fight, the map
+while a room is chosen, and otherwise the screen on top: the reward screen,
+a deck grid, the shop, or the menu panel (Neow, the rest site, an event, the
+chest). Outside a fight, the tab bar says what the last step changed (Q17,
+Q18). A run is recorded to logs/ as gzipped JSON lines (§9.7, Q29).
 
 Between the tab bar and the footer the screen scrolls (Q10). In a fight the
 board is pinned and the list under it scrolls (Q11), and after every redraw
@@ -169,6 +170,7 @@ class MinispireApp(App):
         deck=None,
         ascii_only: bool = False,
         log: bool = True,
+        log_dir: str = "logs",
         env: MinispireEnv | None = None,
         run: bool = False,
         run_env=None,
@@ -221,12 +223,15 @@ class MinispireApp(App):
         self._changes: list[str] = []
         self.exit_code = EXIT_QUIT
         # Human games are the only expert trajectories this project has, so a
-        # fight played and not recorded is data thrown away. Off in tests,
-        # which would otherwise litter logs/ with a file per Pilot run. A run
-        # is recorded from step 7 of run-tui.md §9.
-        self._want_log = log and not run
+        # fight or run played and not recorded is data thrown away. Off in
+        # tests, which would otherwise litter logs/ with a file per Pilot run;
+        # the recording's own tests pass a temporary `log_dir`.
+        self._want_log = log
+        self._log_dir = log_dir
         self._log = None
         self.log_path: str | None = None
+        # The run was stopped by the step cap rather than won or lost.
+        self._truncated = False
         # True once the fight or run is over and the end screen is up. The app
         # stays alive in this state so the result can be read.
         self.finished = False
@@ -263,8 +268,13 @@ class MinispireApp(App):
             self.obs = self.env._last_obs
         else:
             self.obs, _ = self.env.reset(seed=self._seed)
-        if self._want_log:
-            self._log, self.log_path = playlog.open_log(self._seed)
+        if self._want_log and self.run_env is not None:
+            self._log, self.log_path = playlog.open_log(
+                self.run_env.run_seed, self._log_dir, run=True)
+            playlog.log_run_start(self._log, self.run_env)
+            playlog.log_run_state(self._log, self.run_env, self.obs)
+        elif self._want_log:
+            self._log, self.log_path = playlog.open_log(self._seed, self._log_dir)
             playlog.log_state(self._log, self.env, self.obs)
         self._mounted = True
         self._settle()
@@ -330,6 +340,8 @@ class MinispireApp(App):
         """
         if self.tab == "piles":
             return self._pile_count
+        if self.tab == "deck":
+            return len(self.view.deck)
         if self.tab != "game":
             return 0
         if self.belt_stage == "pick":
@@ -564,10 +576,14 @@ class MinispireApp(App):
         self._scroll_home()
         if self.run_env is not None:
             before = self.view
-            obs, _reward, terminated, truncated, _info = self.run_env.step(action)
+            floor = self.run_env.floor
+            obs, reward, terminated, truncated, _info = self.run_env.step(action)
             self.obs = np.asarray(obs)
+            playlog.log_run_action(self._log, floor, action, reward, terminated, truncated)
+            playlog.log_run_state(self._log, self.run_env, self.obs)
             self.view = self.run_env.view()
             self._changes = menus.changes(before, self.view)
+            self._truncated = bool(truncated)
             if terminated or truncated:
                 won = self.run_env.outcome == _core.Outcome.Won
                 self.exit_code = EXIT_WIN if won else EXIT_LOSS
@@ -654,7 +670,7 @@ class MinispireApp(App):
         is pinned; everything else scrolls (run-tui.md Q11)."""
         if self.finished:
             if self.run_env is not None:
-                return None, screen.build_run_end(self.view)
+                return None, self._run_end()
             return None, screen.build_end_screen(self.env, self.env.outcome, self.log_path)
         if self.tab == "piles":
             content, self._pile_count = screen.build_piles(self.env, focus=self.focus)
@@ -663,9 +679,17 @@ class MinispireApp(App):
             # Read-only: the rooms that can be entered are marked, with no
             # highlight, so the arrows scroll it (run-tui.md §9.3).
             return None, screen.build_map(self.view.map)
-        if self.tab != "game":
-            return None, screen.build_placeholder(self.tab)
+        if self.tab == "deck":
+            # Read-only, with a highlight: the arrows choose which card is
+            # drawn in full above the list (run-tui.md §9.7).
+            return screen.build_deck(self.view, focus=self.focus)
+        if self.tab == "relics":
+            return None, screen.build_relics(self.view)
         return self._draw_game_tab()
+
+    def _run_end(self):
+        return screen.build_run_end(self.view, truncated=self._truncated,
+                                    log_path=self.log_path)
 
     def _fight_board(self):
         return screen.build_fight(self.env, ascii_only=self.ascii_only)
@@ -683,7 +707,7 @@ class MinispireApp(App):
         focus = self.focus
         belt = self._belt_panel()
         if main == "over":
-            return None, screen.build_run_end(self.view)
+            return None, self._run_end()
         if main == "menu":
             # The highlight is on the belt while it is open, so the screen
             # under it shows none. The map is drawn as a map, numbered from

@@ -848,6 +848,45 @@ TEST(RunView, InAFightTheHeaderIsTheFights) {
                           static_cast<int>(PotionId::FirePotion), 0));
 }
 
+TEST(RunView, EachBottleNamesTheCardItHolds) {
+  // Built, not chosen: the three bottles held and a card of each type marked
+  // as theirs, beside a relic that bottles nothing. A second Strike is left
+  // unbottled, so the mark, not the card id, picks the card.
+  RunState run = on_the_map();
+  run.master_deck.clear();
+  for (CardId id :
+       {CardId::Strike, CardId::Strike, CardId::ShrugItOff, CardId::Inflame}) {
+    run.add_card(Card{id});
+  }
+  run.master_deck[1].bottle = Bottle::Flame;
+  run.master_deck[2].bottle = Bottle::Lightning;
+  run.master_deck[3].bottle = Bottle::Tornado;
+  run.relics = {HeldRelic{RelicId::BurningBlood, 0},
+                HeldRelic{RelicId::BottledFlame, 0},
+                HeldRelic{RelicId::BottledLightning, 0},
+                HeldRelic{RelicId::BottledTornado, 0}};
+  const auto check = [](const RunView& v) {
+    ASSERT_EQ(v.header.relics.size(), 4u);
+    EXPECT_FALSE(v.header.relics[0].bottled.has_value());
+    EXPECT_EQ(v.header.relics[1].bottled, CardId::Strike);
+    EXPECT_EQ(v.header.relics[2].bottled, CardId::ShrugItOff);
+    EXPECT_EQ(v.header.relics[3].bottled, CardId::Inflame);
+  };
+  check(run_view(run));
+  // In a fight the header's relics are the fight's; the marks are still the
+  // master deck's.
+  run.begin_combat(EncounterPool::Weak);
+  ASSERT_EQ(run.phase, Phase::Combat);
+  check(run_view(run));
+}
+
+TEST(RunView, ABottleWithNothingInItNamesNoCard) {
+  RunState run = on_the_map();
+  run.relics.push_back(HeldRelic{RelicId::BottledFlame, 0});
+  const RunView v = run_view(run);
+  EXPECT_FALSE(v.header.relics.back().bottled.has_value());
+}
+
 // ------------------------------------------------------- the run's fight
 
 TEST(RunEnvFight, TheFightAccessorsReadTheRunsFight) {

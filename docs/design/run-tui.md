@@ -1350,3 +1350,173 @@ builders gained the fields `changes` reads). Mutations: 10 Python, 9 engine
 and 4 fixture, all caught. A first run of the fixture four was void: a
 same-length Python mutation restored within the same second left a stale
 `.pyc`, which failed every later run; rerun with `PYTHONDONTWRITEBYTECODE=1`.
+
+### 9.7 Step 7: the deck and relics tabs, run recording, the run's end (2026-12-27; Q27–Q29 ruled by Rob, 2026-12-27)
+
+Today the deck and relics tabs are placeholders (`screen.build_placeholder`),
+a run is not recorded (`MinispireApp._want_log = log and not run`), and the
+run's end screen says won or lost with the floor and HP.
+
+#### The deck tab
+
+Read-only, so no numbers: only the main tab acts (§4.4). Q16 (b)'s list
+form, since §9.4 made the grid's form the tab's: one line per card with its
+cost, the arrows moving a highlight, and the highlighted card drawn in full
+in the pinned region above. The view follows the highlight, as on a grid.
+A bottled card says so on its line: StS's deck view draws the bottle's icon
+on a hovered bottled card (MasterDeckViewScreen.render), and the obs
+carries it (block 10, v2-spec.md §5.7).
+
+```
+╭───── Bash  {2} ──────╮
+│ Deal 8 damage. Apply │
+│ 2 Vulnerable.        │
+╰──────────────────────╯
+╭──────────────────────── DECK · 11 CARDS ───────────────────────╮
+│    Strike                {1}                                    │
+│    …                                                            │
+│  ▸ Bash                  {2}   bottled (Bottled Flame)          │
+│    Clothesline           {2}                                    │
+╰─────────────────────────────────────────────────────────────────╯
+```
+
+#### Q27: the deck tab's order and copies (ruled (a) by Rob, 2026-12-27)
+
+StS's deck view lists every copy in the master deck's order, which is the
+order the cards were obtained (`sortOrder` null), and has four sort
+buttons: obtained, type, cost and name (MasterDeckSortHeader).
+
+- (a) Every copy, in the deck's order. Recommended: StS's default view,
+  and the deck is short enough to read whole (29 lines fit, §9.4).
+- (b) As (a), plus a key that cycles StS's four orders.
+- (c) One line per distinct card, with a count ("Strike x5").
+
+#### The relics tab
+
+One line per held relic, in the order obtained, which is the header's
+order. Each line has the relic's name (the longest is N'loth's Hungry
+Face, 20 characters, counted over the 140), what its icon shows (its
+number, or dim when it is greyed, as the header draws them), and for the
+three bottles the card each holds: StS's tooltip names it
+(BottledFlame.setDescriptionAfterLoading). The view needs that: a bottled
+card's name per bottle relic, from the master deck's bottle marks.
+
+#### Q28: the relics' descriptions (ruled (a) by Rob, 2026-12-27)
+
+§6 makes the text its own task (#78), with a screen showing the name until
+its description exists.
+
+- (a) Names, icon state and the bottled cards now; the 140 descriptions
+  with #78, which the tab picks up when they land. Recommended: §6's rule,
+  and 140 relics sourced from decompiled StS and wiki.gg is a separate
+  pass of its own, larger than this step.
+- (b) Write the 140 descriptions in step 7, as Q15 and Q25 did for Neow
+  and the events.
+
+#### Recording
+
+A run is recorded as a fight is (§7), one file per run in `logs/`, opened
+when the run starts and closed however the app ends (`on_unmount`, as
+today). Line by line:
+
+- a first line naming the run: `{"event": "run", "seed", "obs_size",
+  "num_actions", "version"}`, so a log says which layout it holds;
+- before each decision, `{"event": "state", "floor", "phase", "screen",
+  "turn", "outcome", "obs", "action_mask"}`, the full observation as the
+  fight log keeps it ("this is training data, and which parts matter is
+  not knowable when the line is written", playlog.py);
+- after it, `{"event": "action", "floor", "action", "reward",
+  "terminated", "truncated"}`.
+
+`open_log` takes the directory, so tests write to a temporary one.
+
+#### Q29: the recording's format (ruled (b) by Rob, 2026-12-27)
+
+A run's observation is 11,149 floats and its mask 8,691 entries, of which
+191 observation values are nonzero at the start of a run. Measured:
+
+| format | one state line | a step (state and action) |
+|---|---:|---:|
+| plain JSON lines, as the fight log | 116,613 bytes | about 117 KB |
+| gzipped, flushed after every line | — | 625 bytes (a 58-step random run) |
+| sparse: nonzero entries and legal ids | 2,575 bytes | about 2.6 KB |
+
+Random play dies by floor 8 within 94 steps (20 seeds); a run that reaches
+the boss is several times longer, so plain lines make a run tens of
+megabytes.
+
+- (a) Plain JSON lines, the fight log's format.
+- (b) The same lines, gzipped (`.jsonl.gz`) and flushed after every line.
+  Recommended: the same lines and the same reader, about 190 times
+  smaller. A file cut short is readable to the last flushed line (tested:
+  a file cut at two thirds gave its first 76 lines, then `EOFError`), so a
+  killed app loses only the line being written.
+- (c) Sparse lines. Smaller than (a), but every reader must rebuild the
+  arrays, and the fight log would differ from the run's.
+
+The single fight's log is left as it is.
+
+#### The run's end
+
+§5: won or lost, the floor reached, and the log's path. The screen keeps
+its banner and the floor and HP, and adds the boss when the run reached
+it, "the step cap was reached" when it was truncated (10,000 steps by
+default), and the log's path. On exit, the path is printed as a fight's is.
+
+#### Testing
+
+The deck and relics tabs are drawn from views built in the test, and in the
+app from the fixtures (`event_fixture_run_env` takes cards and relics). The
+bottled card is built with a bottle relic and its mark, never drawn. The
+recording is tested by playing steps on a fixture into a temporary
+directory and reading the file back: the run line, one state line per
+decision with the observation and mask the env returned, one action line
+per action, and a file cut short read to its last whole line. The end
+screen from views built won, lost and truncated.
+
+### Step 7 (2026-12-27): the deck and relics tabs, run recording, the run's end (§9.7, Q27–Q29)
+
+- **The deck tab (Q27 (a))**, `screen.build_deck`: every copy in the
+  deck's order, `_card_line` (the grid's line, now shared) with no number,
+  the highlight's mark from `_marked`; the highlighted card in full in the
+  pinned region. `option_count` is the deck's size on this tab, so the
+  arrows move the highlight and the view follows it; the number keys stay
+  inert (INSPECT mode). A bottled copy says "bottled (Bottled Flame)": each
+  bottle takes its own card type, so the card id says which bottle, and
+  the copy's mark which copy.
+- **The relics tab (Q28 (a))**, `screen.build_relics`: one line per relic
+  in the header's order, the name in a 22-wide column (`RELIC_NAME_WIDTH`,
+  tested against the 140 names), then the icon's number, "greyed out"
+  (dim, and in words), or "holds Bash" for a bottle. `RelicSlotView`
+  gained `bottled`, filled in `header()` from the master deck's marks in
+  and out of a fight; `bottle_of` left run_state.cc's anonymous namespace
+  for it. `build_placeholder` is gone.
+- **Recording (Q29 (b))**: `playlog.open_log(seed, directory, run=True)`
+  opens `logs/{time}-run-seed{seed}.jsonl.gz`; `log_run_start`,
+  `log_run_state` and `log_run_action` write the three line kinds of §9.7,
+  each flushed. The run line also carries `layout_version`
+  (`LAYOUT_VERSION`, the observation's), beside the package `version`. The
+  seed is the run's own, `RunEnv.run_seed` (bound for this), so a run handed
+  to the app ready-made is named by the seed it was started from. `turn` is
+  `null` outside a fight, where `RunEnv.turn_number` raises. The app's
+  `log_dir` is for tests. The fight's log is unchanged.
+- **The run's end**: `build_run_end(view, truncated, log_path)` as §9.7
+  says. The boss counts as reached above `final_floor`: floor 15 is the top
+  row, not the boss.
+- **Found, not fixed**: a relic counter at 0 is drawn as nothing, in the
+  header since step 2 and now in this tab; StS draws it (task #80, a
+  ruling owed on the fix).
+
+Tests: C++ 1925 (2 new in test_run_view.cc: each bottle names the card its
+mark holds, out of a fight and in one, with an unbottled copy of the same
+card beside it; an empty bottle names none). pytest 413 (397 + 16, in
+test_deck_relics_record.py: the deck's order and lines, its pinned card and
+bottled copy; the relics tab's icons, greyed text and bottles, and its name
+column; the end screen won, lost before and at the boss, truncated, and with
+its log; the tabs in the app; a recorded run read back line by line against
+the observation and mask the env returned; a log copied while still open,
+as a killed app leaves it, read to its last line; the fight log still plain;
+a run lost in an event; a run the step cap stops). Mutations: 20 Python and 2
+engine, all caught. One was first written as a syntax error (an `if` removed
+before its `elif`), which counted as caught without testing anything; it was
+rerun as a real change and caught.

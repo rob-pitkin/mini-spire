@@ -61,6 +61,14 @@ HeaderView header(const RunState& run, const Legal& legal) {
     h.potions = belt_view(run.potions, legal.mask());
     h.relics = relic_slots(run.relics, run_relic_icon_context(run));
   }
+  // The master deck is the run's in a fight too; the bottle marks live there.
+  for (RelicSlotView& slot : h.relics) {
+    const Bottle bottle = bottle_of(slot.id);
+    if (bottle == Bottle::None) continue;
+    for (const Card& card : run.master_deck) {
+      if (card.bottle == bottle) slot.bottled = card.card_id;
+    }
+  }
   return h;
 }
 

@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -195,6 +196,10 @@ struct RelicSlotView {
   RelicId id = RelicId::BurningBlood;
   // relic_icon's value: the number drawn on it, -1 greyed out, 0 nothing.
   int icon = 0;
+  // A bottle's card, which its tooltip names (BottledFlame's description);
+  // empty for every other relic, and in a fight outside a run, which has no
+  // master deck.
+  std::optional<CardId> bottled;
 };
 
 // One potion on the belt, in slot order (run-tui.md Q8).

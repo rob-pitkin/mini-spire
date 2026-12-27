@@ -219,9 +219,6 @@ void RunState::lose_max_hp(int amount) {
   if (hp > max_hp) hp = max_hp;
 }
 
-namespace {
-
-// Which Bottle a relic fills, and what card type it takes.
 Bottle bottle_of(RelicId id) {
   switch (id) {
     case RelicId::BottledFlame: return Bottle::Flame;
@@ -231,6 +228,9 @@ Bottle bottle_of(RelicId id) {
   }
 }
 
+namespace {
+
+// What card type a Bottle takes.
 CardType bottle_type(Bottle b) {
   switch (b) {
     case Bottle::Flame: return CardType::Attack;

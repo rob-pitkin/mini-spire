@@ -1271,6 +1271,10 @@ struct RunState {
 // built; public so a test fixture refuses an event the game would not offer.
 bool event_gate_passes(EventId id, const RunState& run);
 
+// Which Bottle a relic fills: Bottled Flame, Lightning and Tornado; None for
+// every other relic.
+Bottle bottle_of(RelicId id);
+
 }  // namespace minispire
 
 #endif  // MINISPIRE_RUN_STATE_H

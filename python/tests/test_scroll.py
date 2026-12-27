@@ -220,7 +220,7 @@ async def test_a_menu_is_drawn_in_the_body_with_no_board():
 async def test_the_arrows_scroll_a_tab_with_nothing_to_highlight(short_terminal):
     app = MinispireApp(log=False, seed=3, run=True)
     async with app.run_test(size=(MIN_COLUMNS, 6)) as pilot:
-        await pilot.press("r")  # the relics tab: a placeholder until step 7
+        await pilot.press("r")  # the relics tab: a list with nothing to highlight
         await pilot.pause()
         body = _body(app)
         assert app.option_count() == 0 and body.max_scroll_y > 0
