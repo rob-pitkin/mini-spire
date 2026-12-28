@@ -9,7 +9,7 @@ here.
 - **Who writes here:** the orchestrating session only, after verifying.
   Subagents report to it and never edit this directory.
 - **Ids:** F-NNNN, given in the order findings are verified. The next is
-  **F-0026**.
+  **F-0038**.
 
 ## Tool passes (§4)
 
@@ -28,8 +28,8 @@ candidate verified or rejected).
 |---|---|---|---|---|
 | C1 | Turn loop | verified 2026-12-27 | turn_loop.h (367 lines) and turn_loop.cc (2,025) in full; call sites in action.cc, run_loop.cc, bindings and combat_view read to settle candidates | F-0013–F-0021 |
 | C2 | Mutators and hook dispatch | in progress | | |
-| C3 | Executors, drain, mid-card choices | in progress | | |
-| C4 | Card data and queries | not started | | |
+| C3 | Executors, drain, mid-card choices | verified 2026-12-27 | action.cc 2005–3684 in full; action_types.h in full; call chains into action.cc 1–2004, turn_loop.cc, run_loop.cc and card.h read to settle candidates | F-0026–F-0036; Q5 |
+| C4 | Card data and queries | in progress | | |
 | C5 | Enemies and encounters | not started | | |
 | C6 | Combat state, the fight env, its obs and mask | verified 2026-12-27 | combat_state.{h,cc}, combat_env.{h,cc} in full; struct sweep of 70 definitions in 16 headers (48 members without initialisers, 81 construction sites scanned) | F-0005–F-0012; #6 duplicated F-0004 |
 | R1 | Run state: rooms, rewards, shop, rest, chest | not started | | |
@@ -95,6 +95,18 @@ candidate verified or rejected).
 | [F-0023](F-0023.md) | True Grit's random exhaust draws from the combat stream; StS draws it from cardRandomRng | C1 | parity | open |
 | [F-0024](F-0024.md) | v2-spec says the choice observation's payload_id is retired; the shipped observation still writes it (Q2) | C6 | stale text | open |
 | [F-0025](F-0025.md) | True Grit picks the card it exhausts when it is played, not when its exhaust runs (Q3, ruled) | C1 | parity | open |
+| [F-0026](F-0026.md) | A kill or a player death in a resumed choice never ends the fight | C3 | defect | open |
+| [F-0027](F-0027.md) | Forethought's single pick reaches the draw pile behind every action already queued | C3 | parity | open |
+| [F-0028](F-0028.md) | Limit Break writes Strength directly, so Artifact does not stop it doubling a negative Strength | C3 | parity | open |
+| [F-0029](F-0029.md) | Sword Boomerang, Juggernaut and Violence draw from the combat stream where StS uses cardRandomRng | C3 | parity | open |
+| [F-0030](F-0030.md) | Exhume can retrieve an exhausted Exhume or Exhume+ | C3 | parity | open |
+| [F-0031](F-0031.md) | A draw into a full hand still reshuffles the discard pile | C3 | parity | open |
+| [F-0032](F-0032.md) | A played card reaches its pile before its own draw, so a reshuffle can include it | C3 | parity | open |
+| [F-0033](F-0033.md) | A drain entered while a choice is pending runs an action, then overwrites the suspended queue | C3 | hazard | open |
+| [F-0034](F-0034.md) | Only an assert stops a choice from writing past its 271 option slots, and the Python build has no asserts | C3 | hazard | open |
+| [F-0035](F-0035.md) | Two executors allocate on every turn or every hit | C3 | performance | open |
+| [F-0036](F-0036.md) | Two stale comments in the executors and the Action struct | C3 | stale text | open |
+| [F-0037](F-0037.md) | Exhume with a full hand sends the card to the discard pile; StS leaves it exhausted (Q5, ruled) | C3 | parity | open |
 
 ## Questions for Rob
 
@@ -130,6 +142,22 @@ rather than a fix.
   that is not the original cannot be seen", fails when the copies differ in
   a cost layer (F-0016). Either the identity takes the cost layers, or §3.1
   records the divergence as accepted.
+
+- **Q5 (C3), RULED by Rob 2026-12-27: follow StS, Exhume does nothing with a full hand. Logged as F-0037.** Does ordering-notes note 22 stand for Exhume? Note 22
+  applies Dual Wield's wiki rule ("if a copy surpasses the hand size limit,
+  it goes to the discard pile") to Exhume, through the shared
+  `add_card_to_hand`. StS's `ExhumeAction.update` does nothing at all when
+  the hand holds 10, and checks it before any grid opens
+  (ExhumeAction.java:36–40); the card stays exhausted. Reachable when Havoc,
+  Mayhem or Distilled Chaos plays Exhume into a 10-card hand. The wiki's
+  Exhume page does not cover a full hand.
+
+## Held for another slice
+
+- C3, outside its slice: Charon's Ashes queues its damage with `push_back`
+  (action.cc:1562–1566); StS's `CharonsAshes.onExhaust` uses `addToTop`
+  (CharonsAshes.java:32). C2 owns those lines and is running; verify there,
+  or log it here if C2 does not report it.
 
 ## Rejected candidates
 
