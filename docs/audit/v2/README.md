@@ -9,7 +9,7 @@ here.
 - **Who writes here:** the orchestrating session only, after verifying.
   Subagents report to it and never edit this directory.
 - **Ids:** F-NNNN, given in the order findings are verified. The next is
-  **F-0077**.
+  **F-0123**.
 
 ## Tool passes (§4)
 
@@ -32,22 +32,22 @@ candidate verified or rejected).
 | C4 | Card data and queries | verified 2026-12-27 | card.h (2,717 lines), card_descriptions.inc (243), query.h (160), query.cc (429), status_effect.h (210) in full: 3,759; CARD_DATABASE walked by a program (271 rows) | F-0052–F-0058; Q8, Q9 |
 | C5 | Enemies and encounters | verified 2026-12-27 | enemy.h (400 lines), enemy.cc (1,221), encounter.h (52), encounter.cc (211) in full: 1,884; all 28 factory entry points walked by a program | F-0060–F-0071; Q10, Q11 |
 | C6 | Combat state, the fight env, its obs and mask | verified 2026-12-27 | combat_state.{h,cc}, combat_env.{h,cc} in full; struct sweep of 70 definitions in 16 headers (48 members without initialisers, 81 construction sites scanned) | F-0005–F-0012; #6 duplicated F-0004 |
-| R1 | Run state: rooms, rewards, shop, rest, chest | verified 2026-12-27 | run_state.h (1,280 lines) and run_state.cc 1–2763 in full: 4,043; run_loop.cc (359) for the mask chain; 36 decompiled canSpawn overrides | F-0072–F-0076 |
-| R2 | Events and Neow | in progress | | |
-| R3 | Relics, potions, the map, run RNG | in progress | | |
-| R4 | The run env, its obs, loop and mask | not started | | |
-| B1 | Views and bindings | not started | | |
-| P1 | Python env, training and logging | not started | | |
-| P2 | The TUI, where it reads the engine | not started | | |
-| T1 | The tests | not started | | |
+| R1 | Run state: rooms, rewards, shop, rest, chest | verified 2026-12-27 | run_state.h (1,280 lines) and run_state.cc 1–2763 in full: 4,043; run_loop.cc (359) for the mask chain; 35 decompiled canSpawn overrides | F-0072–F-0076 |
+| R2 | Events and Neow | verified 2026-12-28 | run_state.cc 2764–3923, event.{h,cc}, neow.{h,cc}, five text .inc files in full: 1,815; every option of all 25 events and 57 Neow cases run to the map by a program; 25 decompiled event classes | F-0077–F-0079; Q12 |
+| R3 | Relics, potions, the map, run RNG | verified 2026-12-28 | relic.{h,cc}, potion.{h,cc}, map.{h,cc}, run_rng.h in full: 1,567; all 140 relic and 33 potion rows checked against their decompiled classes by a program; generate_map compared with the decompiled generator over 300,000 seeds, byte-identical | F-0080–F-0089; Q13 |
+| R4 | The run env, its obs, loop and mask | verified 2026-12-28 | run_env.{h,cc}, run_obs.{h,cc}, run_loop.{h,cc} in full: 1,117; a walker over 3,000 seeds checking mask, apply, obs and reward at every one of 388,577 steps | F-0090–F-0096, part of F-0089; Q14 |
+| B1 | Views and bindings | verified 2026-12-28 | combat_view.{h,cc}, run_view.{h,cc}, bindings/_core.cc in full: 2,930; all 27 bound enums compared with C++ by a script; every move of 25 enemy factories against the decompiled intents | F-0097–F-0104 |
+| P1 | Python env, training and logging | verified 2026-12-28 | python/minispire/*.py, 10 files in full: 1,306; SB3 DummyVecEnv and MaskablePPO read where they meet the wrappers; a 2,048-step training smoke run, W&B disabled | F-0105–F-0114; Q15, Q16 |
+| P2 | The TUI, where it reads the engine | verified 2026-12-28 | render/, 9 files: 3,625 lines read for engine reads (A3 (b)); every view read, every `_step` call site (9) and every enum lookup checked; driven headless with Pilot | F-0115–F-0122; Q17; corrected F-0053 |
+| T1 | The tests | in progress | | |
 
 ## Parity slices (§3.1)
 
 | Slice | Content | Items | Status | Findings |
 |---|---|---|---|---|
-| K1 | Ironclad cards 1–25 | 25 | not started | |
-| K2 | Ironclad cards 26–50 | 25 | not started | |
-| K3 | Ironclad cards 51–75 | 25 | not started | |
+| K1 | Ironclad cards 1–25 (Strike … Inflame) | 25 | in progress | |
+| K2 | Ironclad cards 26–50 (Impervious … Corruption) | 25 | in progress | |
+| K3 | Ironclad cards 51–75 (Armaments … Infernal Blade) | 25 | not started | |
 | K4 | Colorless cards | 35 | not started | |
 | K5 | Curses and statuses | 15 | not started | |
 | E1 | Normal enemies and encounter tables | 20 | not started | |
@@ -122,7 +122,7 @@ candidate verified or rejected).
 | [F-0050](F-0050.md) | The card-played hooks run after the card's actions; StS runs them when the card is played (Q6, ruled) | C2 | parity | open |
 | [F-0051](F-0051.md) | effects-architecture.md says player powers fire in Power enum order; the code fires them in its own arm order (Q7, ruled) | C2 | stale text | open |
 | [F-0052](F-0052.md) | Perfected Strike counts itself when the card queue plays it; StS does not | C4 | parity | open |
-| [F-0053](F-0053.md) | The choice observation shows a Perfected Strike in a pile with itself counted twice | C4 | defect | open |
+| [F-0053](F-0053.md) | The choice observation shows a Perfected Strike in a pile with itself counted twice (TUI half corrected by P2) | C4 | defect | open |
 | [F-0054](F-0054.md) | Brutality's rules text says "Innate"; only Brutality+ is Innate | C4 | defect | open |
 | [F-0055](F-0055.md) | The static_asserts that guard the status order tables cannot fail | C4 | hazard | open |
 | [F-0056](F-0056.md) | Two type-level card queries are wrong for rung ids; neither is reached today | C4 | hazard | open |
@@ -146,6 +146,52 @@ candidate verified or rejected).
 | [F-0074](F-0074.md) | With a Dream Catcher reward up, the five rest methods accept a second campfire action | R1 | hazard | open |
 | [F-0075](F-0075.md) | Tiny House's upgrade pick and its potion are correlated; the code and relic-effects.md say they "look independent" | R1 | parity | open |
 | [F-0076](F-0076.md) | Nine stale comments in run_state.h and run_state.cc | R1 | stale text | open |
+| [F-0077](F-0077.md) | Wing Statue hides Destroy for a deck whose only qualifying Attack is Searing Blow or Fiend Fire+ | R2 | parity | open |
+| [F-0078](F-0078.md) | "As StS's events guard their grids" is false for four events | R2 | stale text | open |
+| [F-0079](F-0079.md) | The event and Neow text headers list fewer departures from wiki.gg than the rows make | R2 | stale text | open |
+| [F-0080](F-0080.md) | Frozen Eye is in every run's shop pool and can be stocked and bought; v2-spec §9 excludes it | R3 | defect | open |
+| [F-0081](F-0081.md) | Velvet Choker's icon is always 0 in a fight; StS shows the cards played this turn | R3 | defect | open |
+| [F-0082](F-0082.md) | The run observation marks positions with no room on floors 1, 9 and 15 as rooms | R3 | defect | open |
+| [F-0083](F-0083.md) | Stone Calendar's icon is plain on the reward screen after it fires; StS keeps it grey until the next room | R3 | parity | open |
+| [F-0084](F-0084.md) | Stream seeds are cut to 32 bits, so about 1 run in 100,000 has two streams that are the same generator | R3 | hazard | open |
+| [F-0085](F-0085.md) | The map, which never changes after generation, is most of the cost of copying a RunState | R3 | performance | open |
+| [F-0086](F-0086.md) | v2-spec §4.1 and map.cc say the sibling rule covers six room types; the game's covers five | R3 | stale text | open |
+| [F-0087](F-0087.md) | Ten stale comments in relic.h, relic.cc, map.h, map.cc and run_rng.h | R3 | stale text | open |
+| [F-0088](F-0088.md) | v2-spec's stream table, map steps and relic notes are behind the code | R3 | stale text | open |
+| [F-0089](F-0089.md) | Seven tables and observation blocks are indexed by an enum or a hand count with no size check | R3, R4 | hazard | open |
+| [F-0090](F-0090.md) | We Meet Again's offered potion and card are not in the run observation | R4 | defect | open |
+| [F-0091](F-0091.md) | Four floats of the current-event one-hot can never be set | R4 | defect | open |
+| [F-0092](F-0092.md) | Two copies of one potion on the shop shelf look the same as one copy | R4 | defect | open |
+| [F-0093](F-0093.md) | An elite's Bottled relic opens its grid before the player can see or take the card reward | R4 | parity | open |
+| [F-0094](F-0094.md) | In a fight, RunObs::write zeroes the 8,773-float prefix twice | R4 | performance | open |
+| [F-0095](F-0095.md) | The run observation restates the combat layout by literal index | R4 | hazard | open |
+| [F-0096](F-0096.md) | Four stale comments in the run env and loop, and three stale numbers in run-env.md | R4 | stale text | open |
+| [F-0097](F-0097.md) | Du-Vu Doll's icon drops while a curse is staged in a choice or waiting in the card queue | B1 | defect | open |
+| [F-0098](F-0098.md) | An enemy's intent damage ignores the player's Intangible; StS shows 1 | B1 | parity | open |
+| [F-0099](F-0099.md) | The Guardian's Twin Slam intent is not flagged as a buff; StS declares ATTACK_BUFF | B1 | parity | open |
+| [F-0100](F-0100.md) | Out-of-range enum values built in Python reach unchecked table lookups: wrong results and a segfault | B1 | defect | open |
+| [F-0101](F-0101.md) | After truncation, RunEnv's views offer actions that step refuses, and writing the mask array lets step run past the cap | B1 | defect | open |
+| [F-0102](F-0102.md) | The fight view's CharacterView leaves out three numbers a player can see | B1 | defect | open |
+| [F-0103](F-0103.md) | Three bindings test fixtures restate run-loop steps in bindings/ | B1 | hazard | open |
+| [F-0104](F-0104.md) | Seven stale comments in combat_view and the bindings | B1 | stale text | open |
+| [F-0105](F-0105.md) | The Gymnasium wrappers return the engine's own buffer, so the stored terminal observation is the next episode's first; on the run env this corrupts PPO's truncation bootstrap | P1 | defect | open |
+| [F-0106](F-0106.md) | eval.py compares every policy with 52.8%, the random win rate of the single Jaw Worm fight, not of the env it evaluates | P1 | stale text | open |
+| [F-0107](F-0107.md) | Evaluation results carry no layout version or git SHA, which v2-spec requires of every published result | P1 | defect | open |
+| [F-0108](F-0108.md) | `Minispire-v0` keeps its id though its spaces changed, against the registration's own comment | P1 | stale text | open |
+| [F-0109](F-0109.md) | A fight's play log cannot replay a game played with `--pool` or `--deck`: nothing records them | P1 | defect | open |
+| [F-0110](F-0110.md) | SB3's `make_vec_env("Minispire-v0")` fails; `MinispireRun-v0` works | P1 | defect | open |
+| [F-0111](F-0111.md) | `minispire-play --deck none` accepts the CardId.None sentinel and crashes at reset | P1 | defect | open |
+| [F-0112](F-0112.md) | Training runs with adjacent `--seed` values share 7 of their 8 environments' seed streams | P1 | hazard | open |
+| [F-0113](F-0113.md) | `evaluate()` fixes the pool, the deck and `normalize` to their defaults and records none of them | P1 | hazard | open |
+| [F-0114](F-0114.md) | Ten stale comments and doc lines in the Python package and v2-spec | P1 | stale text | open |
+| [F-0115](F-0115.md) | The fight's choice screen never shows how many cards to pick, and says "a card" on menus that take several | P2 | defect | open |
+| [F-0116](F-0116.md) | The three bosses are drawn with the knockout frame, "(dead)", while alive | P2 | defect | open |
+| [F-0117](F-0117.md) | During the boss fight the header reads "Floor 16/15" | P2 | defect | open |
+| [F-0118](F-0118.md) | Unplayable cards are drawn with a cost of {0}; StS draws no cost | P2 | defect | open |
+| [F-0119](F-0119.md) | A Searing Blow upgraded past +5 is shown as Searing Blow+5 with 42 damage, and its upgrade shows as "nothing" | P2 | defect | open |
+| [F-0120](F-0120.md) | The TUI's card boxes show the printed damage and block; StS shows them after Strength, Dexterity, Weak and Frail | P2 | defect | open |
+| [F-0121](F-0121.md) | Sleep, Stun and Unknown intents have no flag, so the TUI shows "(none)" and the observation's intent block is all zero | P2 | parity | open |
+| [F-0122](F-0122.md) | Two stale comments about what the TUI reads | P2 | stale text | open |
 
 ## Questions for Rob
 
@@ -240,6 +286,52 @@ rather than a fix.
   `kNumEnemyKinds`, so it takes one float in each of the 5 enemy slots'
   kind one-hot. §5.1's note on inherited v1.0.0 content covers the 189 cards
   only.
+- **Q12 (R2). Where should Wing Statue read StS's `baseDamage` for the
+  cards whose damage is computed (F-0077)?** (a) A query returning StS's
+  `baseDamage`: `CardData.damage`, except `damage_per_exhausted` for Fiend
+  Fire and the rung's baseline plus the copy's upgrades for Searing Blow. The
+  gate calls it, and `CardData.damage` stays what combat reads. It is the
+  function F-0056 already asks `base_card_damage` to be for Searing Blow. (b)
+  Store `baseDamage` in `CardData.damage` for those cards. Combat reads that
+  field, so every damage path for them would need checking for double
+  counting. (c) Special-case the two cards in the gate.
+- **Q13 (R3). Once Frozen Eye leaves the shop pool (F-0080), does it leave
+  the vocabulary?** Nothing else in Act 1 can grant a Shop-tier relic, so it
+  would be a dead index under §5.1 rule 5: `RELICS` 140 → 139, the Shop pool
+  17 → 16. Black Blood was cut from `RELICS` on the same grounds (§5.1,
+  Rob 2026-08-27). Or §9 means "kept in the vocabulary, never stocked".
+  B1 adds: while it stays buyable, a holder in StS sees the draw pile in
+  order, which neither the observation nor `state_piles` (a count map,
+  combat_view.h:30–33) shows, and its effect is not built.
+- **Q14 (R4). Does run-env.md's R4 ruling accept hiding a second copy of a
+  potion on the shop shelf (F-0092)?** R4 ruled that a purchase takes the
+  cheapest copy, when asked about The Courier's restock, and v2-spec §5.9's
+  as-built note describes "the cheapest unsold copy". Repeats need no
+  Courier: 9.9% of 20,000 generated shops have one. If R4 covers the
+  observation, O5's "one deliberate omission" (run-env.md:463) needs a second
+  entry and F-0092 becomes stale text.
+- **Q15 (P1). Should the Gymnasium wrappers copy the observation (F-0105)?**
+  (a) Copy at the wrapper, about 1.5 µs a step; the core's views stay
+  zero-copy for callers who want them. (b) Keep the view and document that
+  SB3's `terminal_observation` and Gymnasium's `final_obs` are unusable.
+  CLAUDE.md and README.md:27–28 promise zero copy and "no per-step
+  allocation", but the run env's default (`normalize=True`) already
+  allocates every step.
+- **Q16 (P1). Does run-reward.md §5 ("always log the RAW UNSHAPED return
+  alongside the shaped one") cover the TUI's run log?** The run log's
+  `"reward"` is the shaped reward under the TUI's default coefficients
+  (app.py:188, `_core.RunEnv()`), and the log records neither `raw_reward`
+  nor the coefficients.
+- **Q17 (P2). observation-space.md A2 rests on the tail past the top rung
+  being unreachable; in a run it is reachable. Does A2 still hold?** A2
+  (observation-space.md:192–199, 427–430) accepts that the observation and
+  action ids saturate at the top rung, "a region no realistic combat
+  reaches", written when Searing Blow could upgrade only through Armaments
+  in one fight. In a run, rest sites, the Upgrade Shrine, Whetstone and the
+  Egg relics upgrade the master deck, and past Searing Blow+5 the copy
+  counts `upgrades` (run_state.cc:1521). Six upgrades on one card in Act 1
+  is rare but possible, and the observation then cannot tell +5 (42 damage)
+  from +6 (51). F-0119 covers the views and the TUI.
 
 ## Rejected candidates
 
