@@ -9,7 +9,7 @@ here.
 - **Who writes here:** the orchestrating session only, after verifying.
   Subagents report to it and never edit this directory.
 - **Ids:** F-NNNN, given in the order findings are verified. The next is
-  **F-0025**.
+  **F-0026**.
 
 ## Tool passes (§4)
 
@@ -94,6 +94,7 @@ candidate verified or rejected).
 | [F-0022](F-0022.md) | Panache counts its own play, so a new Panache starts at 4 instead of 5 (Q1, ruled) | C6 | parity | open |
 | [F-0023](F-0023.md) | True Grit's random exhaust draws from the combat stream; StS draws it from cardRandomRng | C1 | parity | open |
 | [F-0024](F-0024.md) | v2-spec says the choice observation's payload_id is retired; the shipped observation still writes it (Q2) | C6 | stale text | open |
+| [F-0025](F-0025.md) | True Grit picks the card it exhausts when it is played, not when its exhaust runs (Q3, ruled) | C1 | parity | open |
 
 ## Questions for Rob
 
@@ -112,20 +113,20 @@ rather than a fix.
   power is applied. So in StS1 a newly played Panache starts at 5. The
   engine gives 4. The wiki says nothing on it. The ruling may describe
   StS2.
-- **Q2 (C6). Is decision-points.md §5.2's revisit condition met?** (The spec contradiction this exposed is F-0024.) ROB-89
+- **Q2 (C6), RULED by Rob 2026-12-27: option (a), replace the slots with a (CardId, cost) observation before the tag. Recorded in F-0024.** Is decision-points.md §5.2's revisit condition met? ROB-89
   kept the shared option-slot channel "until v2's decision types turn out
   not to need" it. Since then v2-spec §6.2 replaced the positional channel,
   map, shop, event and rest got their own blocks, and the combat choice
   block holds only card screens (run-env.md O3). Not a defect; a design
   question.
-- **Q3 (C1). Is True Grit's exhaust roll at translation accepted?** The
+- **Q3 (C1), RULED by Rob 2026-12-27: not accepted; pick at the exhaust step, as StS does. Logged as F-0025.** Is True Grit's exhaust roll at translation accepted? The
   ROB-84 review's finding 1.3 (architecture-review.md §4, Slice 1): the
   random exhaust is rolled when the card is translated (turn_loop.cc:285–297,
   `state.rng`), not when the exhaust resolves. It still stands as described,
   and it has no line in the review's §5 dispositions and no ordering-notes
   entry. Accepted debt, or a finding? (Separately, the roll uses the wrong
   stream: F-0023.)
-- **Q4 (C1). Does card-queue.md §3.1 stand?** Its premise, "growing a copy
+- **Q4 (C1), RULED by Rob 2026-12-27: option (b), a per-instance id the replay carries. Recorded in F-0016.** Does card-queue.md §3.1 stand? Its premise, "growing a copy
   that is not the original cannot be seen", fails when the copies differ in
   a cost layer (F-0016). Either the identity takes the cost layers, or §3.1
   records the divergence as accepted.
