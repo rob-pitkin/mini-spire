@@ -9,7 +9,7 @@ here.
 - **Who writes here:** the orchestrating session only, after verifying.
   Subagents report to it and never edit this directory.
 - **Ids:** F-NNNN, given in the order findings are verified. The next is
-  **F-0072**.
+  **F-0077**.
 
 ## Tool passes (§4)
 
@@ -32,9 +32,9 @@ candidate verified or rejected).
 | C4 | Card data and queries | verified 2026-12-27 | card.h (2,717 lines), card_descriptions.inc (243), query.h (160), query.cc (429), status_effect.h (210) in full: 3,759; CARD_DATABASE walked by a program (271 rows) | F-0052–F-0058; Q8, Q9 |
 | C5 | Enemies and encounters | verified 2026-12-27 | enemy.h (400 lines), enemy.cc (1,221), encounter.h (52), encounter.cc (211) in full: 1,884; all 28 factory entry points walked by a program | F-0060–F-0071; Q10, Q11 |
 | C6 | Combat state, the fight env, its obs and mask | verified 2026-12-27 | combat_state.{h,cc}, combat_env.{h,cc} in full; struct sweep of 70 definitions in 16 headers (48 members without initialisers, 81 construction sites scanned) | F-0005–F-0012; #6 duplicated F-0004 |
-| R1 | Run state: rooms, rewards, shop, rest, chest | in progress | | |
-| R2 | Events and Neow | not started | | |
-| R3 | Relics, potions, the map, run RNG | not started | | |
+| R1 | Run state: rooms, rewards, shop, rest, chest | verified 2026-12-27 | run_state.h (1,280 lines) and run_state.cc 1–2763 in full: 4,043; run_loop.cc (359) for the mask chain; 36 decompiled canSpawn overrides | F-0072–F-0076 |
+| R2 | Events and Neow | in progress | | |
+| R3 | Relics, potions, the map, run RNG | in progress | | |
 | R4 | The run env, its obs, loop and mask | not started | | |
 | B1 | Views and bindings | not started | | |
 | P1 | Python env, training and logging | not started | | |
@@ -141,6 +141,11 @@ candidate verified or rejected).
 | [F-0069](F-0069.md) | Ten stale comments in enemy.h, enemy.cc, encounter.cc, bosses.md and observation-space.md | C5 | stale text | open |
 | [F-0070](F-0070.md) | v2-spec §3.5 does not list enemy HP and in-group composition rolls on the fight's stream (Q10, ruled) | C5 | stale text | open |
 | [F-0071](F-0071.md) | EnemyKind::Mugger is a dead index: no Act 1 fight can contain one (Q11, ruled) | C5 | defect | open |
+| [F-0072](F-0072.md) | The shop's second Attack and second Skill are drawn with different odds from StS | R1 | parity | open |
+| [F-0073](F-0073.md) | The `?` roll gives a different room from StS at index 99 once the bands pass 100, and can reach index 100 on libc++ | R1 | parity | open |
+| [F-0074](F-0074.md) | With a Dream Catcher reward up, the five rest methods accept a second campfire action | R1 | hazard | open |
+| [F-0075](F-0075.md) | Tiny House's upgrade pick and its potion are correlated; the code and relic-effects.md say they "look independent" | R1 | parity | open |
+| [F-0076](F-0076.md) | Nine stale comments in run_state.h and run_state.cc | R1 | stale text | open |
 
 ## Questions for Rob
 
