@@ -9,7 +9,7 @@ here.
 - **Who writes here:** the orchestrating session only, after verifying.
   Subagents report to it and never edit this directory.
 - **Ids:** F-NNNN, given in the order findings are verified. The next is
-  **F-0052**.
+  **F-0060**.
 
 ## Tool passes (§4)
 
@@ -29,10 +29,10 @@ candidate verified or rejected).
 | C1 | Turn loop | verified 2026-12-27 | turn_loop.h (367 lines) and turn_loop.cc (2,025) in full; call sites in action.cc, run_loop.cc, bindings and combat_view read to settle candidates | F-0013–F-0021 |
 | C2 | Mutators and hook dispatch | verified 2026-12-27 | action.h (343 lines), action_types.h (540), action.cc 1–2004 in full; call chains into C1's and C3's code read to settle candidates | F-0038–F-0049; Q6, Q7 |
 | C3 | Executors, drain, mid-card choices | verified 2026-12-27 | action.cc 2005–3684 in full; action_types.h in full; call chains into action.cc 1–2004, turn_loop.cc, run_loop.cc and card.h read to settle candidates | F-0026–F-0036; Q5 |
-| C4 | Card data and queries | in progress | | |
+| C4 | Card data and queries | verified 2026-12-27 | card.h (2,717 lines), card_descriptions.inc (243), query.h (160), query.cc (429), status_effect.h (210) in full: 3,759; CARD_DATABASE walked by a program (271 rows) | F-0052–F-0058; Q8, Q9 |
 | C5 | Enemies and encounters | in progress | | |
 | C6 | Combat state, the fight env, its obs and mask | verified 2026-12-27 | combat_state.{h,cc}, combat_env.{h,cc} in full; struct sweep of 70 definitions in 16 headers (48 members without initialisers, 81 construction sites scanned) | F-0005–F-0012; #6 duplicated F-0004 |
-| R1 | Run state: rooms, rewards, shop, rest, chest | not started | | |
+| R1 | Run state: rooms, rewards, shop, rest, chest | in progress | | |
 | R2 | Events and Neow | not started | | |
 | R3 | Relics, potions, the map, run RNG | not started | | |
 | R4 | The run env, its obs, loop and mask | not started | | |
@@ -121,6 +121,14 @@ candidate verified or rejected).
 | [F-0049](F-0049.md) | Sixteen stale comments in action.h, action.cc and action_types.h | C2 | stale text | open |
 | [F-0050](F-0050.md) | The card-played hooks run after the card's actions; StS runs them when the card is played (Q6, ruled) | C2 | parity | open |
 | [F-0051](F-0051.md) | effects-architecture.md says player powers fire in Power enum order; the code fires them in its own arm order (Q7, ruled) | C2 | stale text | open |
+| [F-0052](F-0052.md) | Perfected Strike counts itself when the card queue plays it; StS does not | C4 | parity | open |
+| [F-0053](F-0053.md) | The choice observation shows a Perfected Strike in a pile with itself counted twice | C4 | defect | open |
+| [F-0054](F-0054.md) | Brutality's rules text says "Innate"; only Brutality+ is Innate | C4 | defect | open |
+| [F-0055](F-0055.md) | The static_asserts that guard the status order tables cannot fail | C4 | hazard | open |
+| [F-0056](F-0056.md) | Two type-level card queries are wrong for rung ids; neither is reached today | C4 | hazard | open |
+| [F-0057](F-0057.md) | Fourteen stale comments in card.h | C4 | stale text | open |
+| [F-0058](F-0058.md) | Seven stale comments in query.h, query.cc, status_effect.h and ordering-notes.md | C4 | stale text | open |
+| [F-0059](F-0059.md) | Note 13 and query.cc say StS matches Strikes by name; StS matches a card tag (Q8, ruled) | C4 | stale text | open |
 
 ## Questions for Rob
 
@@ -185,6 +193,20 @@ rather than a fix.
   neither: Flame Barrier precedes Brutality in the enum and fires after it,
   and Ritual fires after Combust (F-0049 row 14). No observable effect was
   found; the question is which rule the code and the doc should state.
+- **Q8 (C4), RULED by Rob 2026-12-27: yes, cite the tag; no code change. Logged as F-0059.** Should ordering-notes note 13 state the Strike rule as StS's
+  tag? Note 13 and query.cc:13–16 define "a Strike" as a card with
+  "Strike" in its name. StS uses `CardTags.STRIKE` (PerfectedStrike.isStrike,
+  StrikeDummy). Today the two give the same set: the red and colorless cards
+  with the tag are Perfected Strike, Pommel Strike, Strike, Twin Strike, Wild
+  Strike and Swift Strike (code search for `"CardTags.STRIKE"` in
+  aeubanks/sts), and `CARD_DATABASE` has exactly those 6 cards, 12 ids, with
+  "Strike" in the name. Not a defect; a question of which rule the note
+  states.
+- **Q9 (C4), RULED by Rob 2026-12-27: from the v2.0.0 tag on, and the comments say so. Recorded in F-0057 (row 1).** When does "CardIds are append-only" start to bind? card.h:16–18
+  says enumerator values are action indices and must only be appended. Burn+
+  was inserted mid-enum (c5e21e6), shifting 152 ids, and the v2 action
+  layout changed every block anyway. Does the rule bind from the v2.0.0 tag
+  on, and should the comment say so?
 
 ## Rejected candidates
 
