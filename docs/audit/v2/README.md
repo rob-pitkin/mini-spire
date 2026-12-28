@@ -1,0 +1,137 @@
+# The v2.0.0 audit: index
+
+The method is `docs/design/v2-audit.md`. Read its §5 (what counts as
+verified) and §7 (how a session picks up the work) before adding anything
+here.
+
+- **Audited code:** 56b210d. A slice audited at a later commit says so in
+  its row.
+- **Who writes here:** the orchestrating session only, after verifying.
+  Subagents report to it and never edit this directory.
+- **Ids:** F-NNNN, given in the order findings are verified. The next is
+  **F-0022**.
+
+## Tool passes (§4)
+
+| Pass | Status | Result |
+|---|---|---|
+| Sanitizers (ASan + UBSan) on ctest and the run fuzz | done 2026-12-27 | ctest 1925/1925 with ASan, UBSan and asserts on (`-O1 -g`, no `NDEBUG`); the soak under the same build, 300 seeds: only F-0001. Instrumentation checked: 23 sanitizer report hooks in the test binary, and a signed-overflow canary aborts |
+| Invariant soak | done 2026-12-27 | 3,000 seeded runs, 389,807 steps, 1,319,665 legal actions applied to copies, 314,652 fight decision points (5,340 in a choice), 299,245 clone steps. Checks: a legal action exists; every legal action is accepted; mask bytes equal `run_legal_actions`; no staged or queued action outside a choice; a mid-run clone matches at every later step; obs and reward finite. Five of the six checks were shown to fail on an injected fault (finiteness was not). Found F-0001 (5 runs) |
+| Profile of `RunEnv::step` | done 2026-12-27 | Release build, fight steps timed by part at deck 10/40/80 and 0/10/30 extra relics, 300 seeds each; `sample` profiles at 0 and 30 relics. obs grows about 9 ns per deck card (per-copy pile planes, expected). apply grows with relics, traced to queue construction: F-0003. Sizes: F-0004. The harness's own `run_legal_actions` dominated the raw profile and was excluded |
+
+## Code slices (§3)
+
+Status: not started, in progress, read (coverage reported), verified (every
+candidate verified or rejected).
+
+| Slice | Subject | Status | Coverage | Findings |
+|---|---|---|---|---|
+| C1 | Turn loop | verified 2026-12-27 | turn_loop.h (367 lines) and turn_loop.cc (2,025) in full; call sites in action.cc, run_loop.cc, bindings and combat_view read to settle candidates | F-0013–F-0021 |
+| C2 | Mutators and hook dispatch | in progress | | |
+| C3 | Executors, drain, mid-card choices | in progress | | |
+| C4 | Card data and queries | not started | | |
+| C5 | Enemies and encounters | not started | | |
+| C6 | Combat state, the fight env, its obs and mask | verified 2026-12-27 | combat_state.{h,cc}, combat_env.{h,cc} in full; struct sweep of 70 definitions in 16 headers (48 members without initialisers, 81 construction sites scanned) | F-0005–F-0012; #6 duplicated F-0004 |
+| R1 | Run state: rooms, rewards, shop, rest, chest | not started | | |
+| R2 | Events and Neow | not started | | |
+| R3 | Relics, potions, the map, run RNG | not started | | |
+| R4 | The run env, its obs, loop and mask | not started | | |
+| B1 | Views and bindings | not started | | |
+| P1 | Python env, training and logging | not started | | |
+| P2 | The TUI, where it reads the engine | not started | | |
+| T1 | The tests | not started | | |
+
+## Parity slices (§3.1)
+
+| Slice | Content | Items | Status | Findings |
+|---|---|---|---|---|
+| K1 | Ironclad cards 1–25 | 25 | not started | |
+| K2 | Ironclad cards 26–50 | 25 | not started | |
+| K3 | Ironclad cards 51–75 | 25 | not started | |
+| K4 | Colorless cards | 35 | not started | |
+| K5 | Curses and statuses | 15 | not started | |
+| E1 | Normal enemies and encounter tables | 20 | not started | |
+| E2 | Elites and bosses | 6 | not started | |
+| L1 | Relics 1–20 | 20 | not started | |
+| L2 | Relics 21–40 | 20 | not started | |
+| L3 | Relics 41–60 | 20 | not started | |
+| L4 | Relics 61–80 | 20 | not started | |
+| L5 | Relics 81–100 | 20 | not started | |
+| L6 | Relics 101–120 | 20 | not started | |
+| L7 | Relics 121–140 | 20 | not started | |
+| O1 | Potions | 33 | not started | |
+| V1 | Events 1–13 | 13 | not started | |
+| V2 | Events 14–25 | 12 | not started | |
+| N1 | Neow | 1 | not started | |
+| G1 | The run's rules | — | not started | |
+| G2 | Combat's rules | — | not started | |
+
+## Findings
+
+| Id | Title | Slice | Kind | Status |
+|---|---|---|---|---|
+| [F-0001](F-0001.md) | Taking every potion from a potion-only reward screen leaves the run with no way out | soak (R1/R2 code) | defect | open |
+| [F-0002](F-0002.md) | card.h's comments give CardData 42 fields and 189 positional rows; they are 77 and 190 | C4 (seed 2) | stale text | open |
+| [F-0003](F-0003.md) | Half of a fight step's apply time is spent initialising 12 KB action queues | profile (C1/C2/R1 code) | performance | open |
+| [F-0004](F-0004.md) | combat_state.h sizes the suspended queue at ~5 KB of 40-byte actions; it is 12,296 bytes of 96-byte actions | C6 | stale text | open |
+| [F-0005](F-0005.md) | A default-constructed CombatEnv holds nine indeterminate fields, and public accessors read them before reset | C6 | defect | open |
+| [F-0006](F-0006.md) | A CombatEnv built from a CombatState starts a fight with no cards when reset | C6 | defect | open |
+| [F-0007](F-0007.md) | The Bomb's pending damage is not in the observation, though D3 ruled three floats for it | C6 | defect | open |
+| [F-0008](F-0008.md) | A louse's Curl Up amount, and whether it has fired, are not in the observation | C6 | parity | open |
+| [F-0009](F-0009.md) | Panache's countdown is not in the observation | C6 | parity | open |
+| [F-0010](F-0010.md) | The observation scale for Mode Shift is found by a hand-counted 7 | C6 | hazard | open |
+| [F-0011](F-0011.md) | kObsCardOrder is unused and its static_assert cannot fail; card.h credits it with a check that is a runtime assert | C6 | hazard | open |
+| [F-0012](F-0012.md) | Nine stale comments in C6's files and observation-space.md | C6 | stale text | open |
+| [F-0013](F-0013.md) | Kills after a drain's last CheckDeath are never processed: on-death effects and a thief's stolen gold are lost | C1 | defect (parity) | open |
+| [F-0014](F-0014.md) | A split child can act in the enemy phase it spawns in | C1 | defect (parity) | open |
+| [F-0015](F-0015.md) | Second Wind gains its Block as one total instead of once per exhausted card | C1 | parity | open |
+| [F-0016](F-0016.md) | A replayed Rampage can grow a different copy than the one played | C1 | parity | open |
+| [F-0017](F-0017.md) | The enemy end-of-turn drain has no death or terminal processing | C1 | hazard | open |
+| [F-0018](F-0018.md) | decode_action's "rather than UB" fallback does not cover a negative action | C1 | hazard | open |
+| [F-0019](F-0019.md) | Ten stale comments in turn_loop.{h,cc} | C1 | stale text | open |
+| [F-0020](F-0020.md) | effects-architecture.md and ordering-notes.md describe turn-loop behaviour that has changed | C1 | stale text | open |
+| [F-0021](F-0021.md) | The turn loop heap-allocates on every attack and every end turn | C1 | performance | open |
+
+## Questions for Rob
+
+Raised by a slice, verified as far as the sources go, and needing a ruling
+rather than a fix.
+
+- **Q1 (C6). Does Panache count its own play?** colorless-effects.md
+  Batch 5 rules that it does (Rob, 2026-09-19, "from play"), reasoning that
+  "`use()` queues the power before `UseCardAction` triggers `onUseCard`".
+  The decompiled call chain says otherwise. `AbstractPlayer.useCard` runs
+  `c.use()` (AbstractPlayer.java:1351), and Panache's `use()` only queues
+  `addToBot(new ApplyPowerAction(... new PanachePower ...))`
+  (Panache.java:26). The next line constructs `UseCardAction`
+  (AbstractPlayer.java:1352), whose constructor calls `onUseCard` on the
+  powers held at that moment (UseCardAction.java:37–40), before the queued
+  power is applied. So in StS1 a newly played Panache starts at 5. The
+  engine gives 4. The wiki says nothing on it. The ruling may describe
+  StS2.
+- **Q2 (C6). Is decision-points.md §5.2's revisit condition met?** ROB-89
+  kept the shared option-slot channel "until v2's decision types turn out
+  not to need" it. Since then v2-spec §6.2 replaced the positional channel,
+  map, shop, event and rest got their own blocks, and the combat choice
+  block holds only card screens (run-env.md O3). Not a defect; a design
+  question.
+- **Q3 (C1). Is True Grit's exhaust roll at translation accepted?** The
+  ROB-84 review's finding 1.3 (architecture-review.md §4, Slice 1): the
+  random exhaust is rolled when the card is translated (turn_loop.cc:285–297,
+  `state.rng`), not when the exhaust resolves. It still stands as described,
+  and it has no line in the review's §5 dispositions and no ordering-notes
+  entry. Accepted debt, or a finding?
+- **Q4 (C1). Does card-queue.md §3.1 stand?** Its premise, "growing a copy
+  that is not the original cannot be seen", fails when the copies differ in
+  a cost layer (F-0016). Either the identity takes the cost layers, or §3.1
+  records the divergence as accepted.
+
+## Rejected candidates
+
+One line each: the slice, the claim, and why it failed verification.
+
+- Seed 2, part: card.h:2597's "at 154" as a stale row count. It is historical ("survivable at 8 cards and is not at 154"), not a claim about the table's size.
+- C1 question: Hemokinesis, Bloodletting and Offering queue their HP loss after the card's other effects; StS queues `LoseHPAction` first (Hemokinesis.java:35–36). No observable difference found: the draws HP loss triggers (Runic Cube, Centennial Puzzle) are `push_back` either way, and a Hemokinesis at exactly the player's HP that kills the last enemy ends in a loss in both, because the player's terminal check runs first (`scratchpad/agents/c1/hemo_order.cc`: `outcome=2 player_hp=0 enemy_hp=0`).
+- C1 note on F-0005: `Enemy::consecutive_count` (enemy.h:293) has no initialiser. C6's struct sweep already scanned Enemy's five uninitialised members at their construction sites and reported no read before a factory sets them; `Character::current_block` is already in F-0005.
+- C6 #6: the suspended queue's size and clone timing in combat_state.h:159–162. A duplicate of F-0004, logged first; its clone measurement is added there.
+- Soak: an out-of-range action reaching `decode_action`'s assert. The harness called `decode_action` itself while printing; `run_apply_action` range-checks first (run_loop.cc:300) and `RunEnv::step` throws.
