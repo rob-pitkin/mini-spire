@@ -9,7 +9,7 @@ here.
 - **Who writes here:** the orchestrating session only, after verifying.
   Subagents report to it and never edit this directory.
 - **Ids:** F-NNNN, given in the order findings are verified. The next is
-  **F-0060**.
+  **F-0072**.
 
 ## Tool passes (§4)
 
@@ -30,7 +30,7 @@ candidate verified or rejected).
 | C2 | Mutators and hook dispatch | verified 2026-12-27 | action.h (343 lines), action_types.h (540), action.cc 1–2004 in full; call chains into C1's and C3's code read to settle candidates | F-0038–F-0049; Q6, Q7 |
 | C3 | Executors, drain, mid-card choices | verified 2026-12-27 | action.cc 2005–3684 in full; action_types.h in full; call chains into action.cc 1–2004, turn_loop.cc, run_loop.cc and card.h read to settle candidates | F-0026–F-0036; Q5 |
 | C4 | Card data and queries | verified 2026-12-27 | card.h (2,717 lines), card_descriptions.inc (243), query.h (160), query.cc (429), status_effect.h (210) in full: 3,759; CARD_DATABASE walked by a program (271 rows) | F-0052–F-0058; Q8, Q9 |
-| C5 | Enemies and encounters | in progress | | |
+| C5 | Enemies and encounters | verified 2026-12-27 | enemy.h (400 lines), enemy.cc (1,221), encounter.h (52), encounter.cc (211) in full: 1,884; all 28 factory entry points walked by a program | F-0060–F-0071; Q10, Q11 |
 | C6 | Combat state, the fight env, its obs and mask | verified 2026-12-27 | combat_state.{h,cc}, combat_env.{h,cc} in full; struct sweep of 70 definitions in 16 headers (48 members without initialisers, 81 construction sites scanned) | F-0005–F-0012; #6 duplicated F-0004 |
 | R1 | Run state: rooms, rewards, shop, rest, chest | in progress | | |
 | R2 | Events and Neow | not started | | |
@@ -129,6 +129,18 @@ candidate verified or rejected).
 | [F-0057](F-0057.md) | Fourteen stale comments in card.h | C4 | stale text | open |
 | [F-0058](F-0058.md) | Seven stale comments in query.h, query.cc, status_effect.h and ordering-notes.md | C4 | stale text | open |
 | [F-0059](F-0059.md) | Note 13 and query.cc say StS matches Strikes by name; StS matches a card tag (Q8, ruled) | C4 | stale text | open |
+| [F-0060](F-0060.md) | A run draws every normal fight from the Weak pool; StS builds an act list of 3 Weak fights, then Strong ones | C5 | parity | open |
+| [F-0061](F-0061.md) | The monster group is drawn on the fight's combat stream; v2-spec §3.5 gives it to the encounter stream, which nothing uses | C5 | defect | open |
+| [F-0062](F-0062.md) | Small Slimes and the "weak wildlife" slot are drawn with the wrong odds | C5 | parity | open |
+| [F-0063](F-0063.md) | Small Slimes and Lots of Slimes put their enemies in a different slot order from StS | C5 | parity | open |
+| [F-0064](F-0064.md) | Acid Slime (M) and (L) spread a banned move's chance pro rata; StS re-rolls with fixed odds | C5 | parity | open |
+| [F-0065](F-0065.md) | Jaw Worm's conditional move odds are the wiki's rounded figures, not the game's | C5 | parity | open |
+| [F-0066](F-0066.md) | A sleeping Lagavulin starts with 0 Block; StS gives it 8, so the engine wakes it on attacks StS's block absorbs | C5 | parity | open |
+| [F-0067](F-0067.md) | RewriteIntent changes an enemy's last move but keeps the old move's repeat count | C5 | hazard | open |
+| [F-0068](F-0068.md) | Large slimes and the Slime Boss hold their split children from fight start, and every clone copies them | C5 | performance | open |
+| [F-0069](F-0069.md) | Ten stale comments in enemy.h, enemy.cc, encounter.cc, bosses.md and observation-space.md | C5 | stale text | open |
+| [F-0070](F-0070.md) | v2-spec §3.5 does not list enemy HP and in-group composition rolls on the fight's stream (Q10, ruled) | C5 | stale text | open |
+| [F-0071](F-0071.md) | EnemyKind::Mugger is a dead index: no Act 1 fight can contain one (Q11, ruled) | C5 | defect | open |
 
 ## Questions for Rob
 
@@ -207,6 +219,22 @@ rather than a fix.
   was inserted mid-enum (c5e21e6), shifting 152 ids, and the v2 action
   layout changed every block anyway. Does the rule bind from the v2.0.0 tag
   on, and should the comment say so?
+- **Q10 (C5), RULED by Rob 2026-12-27: keep one combat stream; the §3.5 row names HP and composition rolls. Logged as F-0070.** Should enemy HP and in-group composition rolls share the
+  fight's stream with the shuffle?** v2-spec §3.5 puts shuffles and enemy AI
+  on `combat[floor]`. The engine also draws each enemy's HP and the group's
+  composition there, so how many draws an encounter's factories take changes
+  the deck order: the same seed and deck deal in a different order in a Weak
+  fight and an Elite fight on 510 of 1000 seeds
+  (`scratchpad/agents/c5/stream.cc`). StS keeps separate generators
+  (shuffleRng, aiRng, monsterHpRng, miscRng), so its shuffle does not depend
+  on the enemies. Distributions are unaffected either way.
+- **Q11 (C5), RULED by Rob 2026-12-27: cut it before the tag. Logged as F-0071.** Is EnemyKind::Mugger a dead index under §5.1 rule 5?** No Act 1
+  encounter, event or boss builds a Mugger; in StS it appears only in Act 2's
+  "2 Thieves" (MonsterHelper.java:456–457), and thievery.md:8–9 already
+  calls it "an Act 2 enemy, outside the Act 1 pools". It is counted in
+  `kNumEnemyKinds`, so it takes one float in each of the 5 enemy slots'
+  kind one-hot. §5.1's note on inherited v1.0.0 content covers the 189 cards
+  only.
 
 ## Rejected candidates
 
