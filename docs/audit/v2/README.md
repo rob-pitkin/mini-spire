@@ -9,7 +9,7 @@ here.
 - **Who writes here:** the orchestrating session only, after verifying.
   Subagents report to it and never edit this directory.
 - **Ids:** F-NNNN, given in the order findings are verified. The next is
-  **F-0038**.
+  **F-0052**.
 
 ## Tool passes (§4)
 
@@ -27,10 +27,10 @@ candidate verified or rejected).
 | Slice | Subject | Status | Coverage | Findings |
 |---|---|---|---|---|
 | C1 | Turn loop | verified 2026-12-27 | turn_loop.h (367 lines) and turn_loop.cc (2,025) in full; call sites in action.cc, run_loop.cc, bindings and combat_view read to settle candidates | F-0013–F-0021 |
-| C2 | Mutators and hook dispatch | in progress | | |
+| C2 | Mutators and hook dispatch | verified 2026-12-27 | action.h (343 lines), action_types.h (540), action.cc 1–2004 in full; call chains into C1's and C3's code read to settle candidates | F-0038–F-0049; Q6, Q7 |
 | C3 | Executors, drain, mid-card choices | verified 2026-12-27 | action.cc 2005–3684 in full; action_types.h in full; call chains into action.cc 1–2004, turn_loop.cc, run_loop.cc and card.h read to settle candidates | F-0026–F-0036; Q5 |
 | C4 | Card data and queries | in progress | | |
-| C5 | Enemies and encounters | not started | | |
+| C5 | Enemies and encounters | in progress | | |
 | C6 | Combat state, the fight env, its obs and mask | verified 2026-12-27 | combat_state.{h,cc}, combat_env.{h,cc} in full; struct sweep of 70 definitions in 16 headers (48 members without initialisers, 81 construction sites scanned) | F-0005–F-0012; #6 duplicated F-0004 |
 | R1 | Run state: rooms, rewards, shop, rest, chest | not started | | |
 | R2 | Events and Neow | not started | | |
@@ -107,6 +107,20 @@ candidate verified or rejected).
 | [F-0035](F-0035.md) | Two executors allocate on every turn or every hit | C3 | performance | open |
 | [F-0036](F-0036.md) | Two stale comments in the executors and the Action struct | C3 | stale text | open |
 | [F-0037](F-0037.md) | Exhume with a full hand sends the card to the discard pile; StS leaves it exhausted (Q5, ruled) | C3 | parity | open |
+| [F-0038](F-0038.md) | Kunai, Shuriken, Ornamental Fan and Letter Opener carry their per-turn count into the next fight | C2 | defect (parity) | open |
+| [F-0039](F-0039.md) | Orange Pellets clears the shared "played an Attack" flag, so Art of War grants Energy after a turn with an Attack | C2 | defect | open |
+| [F-0040](F-0040.md) | Pen Nib doubles every 9th Attack after its first, and a charge earned at the end of a fight is lost | C2 | parity | open |
+| [F-0041](F-0041.md) | Buffer is checked after Tungsten Rod and Torii; StS spends Buffer first | C2 | parity | open |
+| [F-0042](F-0042.md) | Regen heals after Combust's HP loss; StS heals first | C2 | parity | open |
+| [F-0043](F-0043.md) | HP-loss responses go to the back of the queue; StS puts them on top | C2 | parity | open |
+| [F-0044](F-0044.md) | Brutality and Demon Form fire before the turn's draw; StS fires them after it | C2 | parity | open |
+| [F-0045](F-0045.md) | Mummified Hand picks its card after the Power resolves; StS picks when the Power is played (Q6) | C2 | parity | open |
+| [F-0046](F-0046.md) | On exhaust, powers fire before relics, and Charon's Ashes is queued at the back | C2 | parity | open |
+| [F-0047](F-0047.md) | A large Whirlwind overflows the action queue: Debug aborts, Release drops hits and duplicates the card | C2 | defect | open |
+| [F-0048](F-0048.md) | fire_enemy_power_hooks is still if-based, the ROB-84 review's finding 2.3 | C2 | hazard | open |
+| [F-0049](F-0049.md) | Sixteen stale comments in action.h, action.cc and action_types.h | C2 | stale text | open |
+| [F-0050](F-0050.md) | The card-played hooks run after the card's actions; StS runs them when the card is played (Q6, ruled) | C2 | parity | open |
+| [F-0051](F-0051.md) | effects-architecture.md says player powers fire in Power enum order; the code fires them in its own arm order (Q7, ruled) | C2 | stale text | open |
 
 ## Questions for Rob
 
@@ -152,19 +166,32 @@ rather than a fix.
   Mayhem or Distilled Chaos plays Exhume into a 10-card hand. The wiki's
   Exhume page does not cover a full hand.
 
-## Held for another slice
-
-- C3, outside its slice: Charon's Ashes queues its damage with `push_back`
-  (action.cc:1562–1566); StS's `CharonsAshes.onExhaust` uses `addToTop`
-  (CharonsAshes.java:32). C2 owns those lines and is running; verify there,
-  or log it here if C2 does not report it.
+- **Q6 (C2), RULED by Rob 2026-12-27: no; run the card-played hooks when the card is played, as StS does. Logged as F-0050.** Is CardPlayedHook's position accepted? The engine runs the
+  card-played hooks (relics' and powers' `onUseCard`) as an action after the
+  card's own actions. StS calls `onUseCard` from `UseCardAction`'s
+  constructor, during `useCard`, after `use()` has queued the card's actions
+  and before any of them run (AbstractPlayer.java:1351–1352). What a hook
+  queues with `addToBot` lands behind the card's actions either way; what it
+  does at once does not: Mummified Hand's pick (F-0045), Pen Nib's and
+  Kunai's counts, and Panache's countdown (F-0022, whose fix this decides).
+  post-win-queue.md R3 calls it "D1's timing question again"; Enrage
+  (ordering-notes note 3) and the Pen Nib and Vigor spending in
+  curse-effects §3.8 are written as relying on the current position. No
+  ordering-notes entry accepts it.
+- **Q7 (C2), RULED by Rob 2026-12-27: keep a fixed order, documented as the code's arm order; record StS's application order as a divergence. Logged as F-0051.** Is "Power enum order" still the firing-order rule?
+  effects-architecture.md (lines 220–223) makes player powers fire "in a
+  fixed canonical order (Power enum order)". StS fires them in the order
+  they were applied (the `powers` list). The engine's hook arms follow
+  neither: Flame Barrier precedes Brutality in the enum and fires after it,
+  and Ritual fires after Combust (F-0049 row 14). No observable effect was
+  found; the question is which rule the code and the doc should state.
 
 ## Rejected candidates
 
 One line each: the slice, the claim, and why it failed verification.
 
 - Seed 2, part: card.h:2597's "at 154" as a stale row count. It is historical ("survivable at 8 cards and is not at 154"), not a claim about the table's size.
-- C1 question: Hemokinesis, Bloodletting and Offering queue their HP loss after the card's other effects; StS queues `LoseHPAction` first (Hemokinesis.java:35–36). No observable difference found: the draws HP loss triggers (Runic Cube, Centennial Puzzle) are `push_back` either way, and a Hemokinesis at exactly the player's HP that kills the last enemy ends in a loss in both, because the player's terminal check runs first (`scratchpad/agents/c1/hemo_order.cc`: `outcome=2 player_hp=0 enemy_hp=0`).
+- C1 question (premise changed by F-0043; re-examine when F-0043 is fixed): Hemokinesis, Bloodletting and Offering queue their HP loss after the card's other effects; StS queues `LoseHPAction` first (Hemokinesis.java:35–36). No observable difference found: the draws HP loss triggers (Runic Cube, Centennial Puzzle) are `push_back` either way, and a Hemokinesis at exactly the player's HP that kills the last enemy ends in a loss in both, because the player's terminal check runs first (`scratchpad/agents/c1/hemo_order.cc`: `outcome=2 player_hp=0 enemy_hp=0`).
 - C1 note on F-0005: `Enemy::consecutive_count` (enemy.h:293) has no initialiser. C6's struct sweep already scanned Enemy's five uninitialised members at their construction sites and reported no read before a factory sets them; `Character::current_block` is already in F-0005.
 - C6 #6: the suspended queue's size and clone timing in combat_state.h:159–162. A duplicate of F-0004, logged first; its clone measurement is added there.
 - Soak: an out-of-range action reaching `decode_action`'s assert. The harness called `decode_action` itself while printing; `run_apply_action` range-checks first (run_loop.cc:300) and `RunEnv::step` throws.
